@@ -1,0 +1,21 @@
+{
+  "round": 2,
+  "decision": null,
+  "major_concerns": [
+    "C1: novelty boundary against 2026 direct neighbors and observability priors",
+    "C2: stable exact-solution forward-mode for the same gauge-free residual",
+    "C3: unique observation-only detector, calibrator, and GT coverage definition",
+    "C4: renderer-wide detachment seam for all geometry parameter blocks",
+    "C5/C11: multi-identity closure for a six-parameter local Monge surface",
+    "C8/C9: G0b integration, unique protocol, and bounded graph-refresh budget",
+    "C10: fixed physical scale, noise whitening, and absolute-information gate"
+  ],
+  "resolved_concerns": ["C6", "C7"],
+  "unresolved_concerns": ["C1", "C2", "C3", "C4", "C5", "C8", "C9", "C10", "C11"],
+  "manuscript_path": "researcher/manuscript_round_2.md",
+  "review_path": null,
+  "response_path": "researcher/response_round_2.md",
+  "concept_pivot_used": false,
+  "terminal": false,
+  "phase": "FORMAL_REVIEW_ROUND_2_IN_PROGRESS"
+}

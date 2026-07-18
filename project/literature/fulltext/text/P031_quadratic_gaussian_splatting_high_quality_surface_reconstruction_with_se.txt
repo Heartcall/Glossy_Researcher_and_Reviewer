@@ -1,0 +1,1445 @@
+
+
+===== PDF PAGE 1 =====
+
+Quadratic Gaussian Splatting: High Quality Surface Reconstruction with
+Second-order Geometric Primitives
+Ziyu Zhang1,2,†, Binbin Huang3,†, Hanqing Jiang4, Liyang Zhou4, Xiaojun Xiang4, Shuhan Shen1,2,∗
+1CASIA 2UCAS 3The University of Hong Kong 4SenseTime Research
+https://quadraticgs.github.io/QGS
+Abstract
+We propose Quadratic Gaussian Splatting (QGS), a
+novel representation that replaces static primitives with de-
+formable quadric surfaces (e.g., ellipse, paraboloids) to
+capture intricate geometry. Unlike prior works that rely
+on Euclidean distance for primitive density modeling—a
+metric misaligned with surface geometry under deforma-
+tion—QGS introduces geodesic distance-based density dis-
+tributions. This innovation ensures that density weights
+adapt intrinsically to the primitive curvature, preserving
+consistency during shape changes (e.g., from planar disks
+to curved paraboloids). By solving geodesic distances in
+closed form on quadric surfaces, QGS enables surface-
+aware splatting, where a single primitive can represent
+complex curvature that previously required dozens of pla-
+nar surfels, potentially reducing memory usage while main-
+taining efficient rendering via fast ray-quadric intersec-
+tion. Experiments on DTU, Tanks and Temples, and Mip-
+NeRF360 datasets demonstrate state-of-the-art surface re-
+construction, with QGS reducing geometric error (chamfer
+distance) by 33% over 2DGS and 27% over GOF on the
+DTU dataset. Crucially, QGS retains competitive appear-
+ance quality, bridging the gap between geometric precision
+and visual fidelity for applications like robotics and immer-
+sive reality.
+1. Introduction
+The pursuit of photorealistic view synthesis and geome-
+try reconstruction is a central focus in academia and indus-
+try, with applications spanning virtual reality, film-making,
+and autonomous driving. Recent point-based methods,
+such as 3D Gaussians [21, 50], have proven highly effec-
+tive, delivering view synthesis quality comparable to Neu-
+ral Radiance Fields (NeRF)-based approaches while pre-
+serving superior geometry [16, 46] and offering signifi-
+cantly faster performance. Since then, these methods have
+been extended to dynamic reconstruction [10, 17, 27], scene
+GT
+ 2DGS
+ PGSR
+ QGS (8K)
+Figure 1. Our QGS model employs quadric surfaces to recover
+high-precision geometry from multi-view RGB images, reducing
+point count while enhancing accuracy. To isolate geometry from
+texture, we evaluate QGS on a weakly textured, geometry-rich
+subset of the Google Scanned Object dataset [9]. The results sug-
+gest that QGS, under different gradient threshold settings (QGS-
+x), consistently outperforms 2DGS [16] and achieves comparable
+quality to PGSR [5] with fewer points.
+editing [7, 40, 41, 54], and large-scale scene reconstruc-
+tion [26, 28, 29, 44].
+However, due to their approximation-based nature, 3D
+Gaussian methods often face challenges like high mem-
+ory consumption, blurriness, and geometric inaccuracies.
+To address these limitations, recent efforts have focused
+on “primitive-level modifications.” Methods like GES [14]
+generalize density distributions to reduce point counts,
+while others employ sharp kernels (e.g., clipped Gaus-
+sian [23], radial [18], or convex kernels [15]) to capture
+high-frequency appearance details. Assigning texture maps
+to planar primitives has also enabled more efficient scene
+representations [4, 34, 36, 39, 43]. Despite these advances,
+such modifications mainly target high-quality appearance
+reconstruction, leaving detailed geometry reconstruction
+1
+arXiv:2411.16392v4  [cs.CV]  18 Aug 2025
+
+===== PDF PAGE 2 =====
+
+largely unaddressed. Several approaches adopt alternative
+kernel shapes, such as flat ellipsoids or planar disks ( e.g.,
+surfels) [8, 16, 46] to improve surface alignment. Yet, as a
+first-order geometric approximation, planar disks lack suf-
+ficient expressiveness; For example, highly curved surfaces
+requires dense primitive sampling, creating memory bottle-
+necks and rendering latency.
+In this paper, we extend the representations of ellip-
+soid [21] and elliptical disks to a more general quadratic
+framework. Specifically, we define primitive boundaries us-
+ing an implicit function f (x, y, z) = 0 where f (x, y, z) <
+0 for points inside the primitive and f (x, y, z) > 0
+otherwise. By adopting a quadratic form f (x, y, z) =
+(x, y, z,1)⊤Q(x, y, z,1) = 0, where Q ∈ R4×4 is a conic
+matrix, we allow the representation of various shapes, in-
+cluding cylinder , ellipsoids, paraboloids, and hyperboloids.
+As a result, it generalizes 3D Gaussian primitives [21] and
+includes 2D Gaussian splatting [16] as a special case, al-
+lowing higher-order surface adaptation while incorporating
+kernel-level innovations such as shape kernels [18], texture
+billboards [34, 39, 43], and weight distributions [14]. In
+particular, there is an efficient ray-quadratic intersection al-
+gorithm [35] that makes this representation practical and
+versatile in the context of splatting. Since the primitive is
+essentially a second-order primitive, we term our method
+Quadratic Gaussian Splatting (QGS).
+However, for deformable quadratic primitives, defining
+a continuous density distribution is a key challenge. Unlike
+methods using rigid primitives (e.g., triangles, spheres) with
+Euclidean-based density, our deformable quadratic surfaces
+require a geometry-aware density metric. For instance, as
+Fig 4 shows, when a primitive deforms from a disk to a
+paraboloid, Euclidean distance would measure straight-line
+distance, which ignores the curved surface. While Geodesic
+distance follows the surface, yields more accurate density
+modeling, it is generally difficult to compute.
+Luckily, we target at surface modeling so we constrain
+our quadratic representation to paraboloids—including pla-
+nar ellipses as degenerate cases—where efficient closed-
+form geodesic solvers exist. This formulation maintains
+point-based rendering efficiency while enabling adaptive
+curvature modeling, where a single paraboloid approxi-
+mates complex geometry that otherwise requires multiple
+planar surfels, achieving higher fidelity with similar prim-
+itive counts. With such surfel-based representation and in-
+spired by 2DGS [16], we adopt a ray-splat intersection [35]
+for splatting, maintaining multi-view consistency and per-
+spective correctness. The surfel nature also allow QGS
+to leverage advanced splatting techniques that address per-
+spective distortion [16] and popping effects [33], or ad-
+vanced surface regularization [2, 11, 16] that improves over-
+all geometry accuracy, albeit with added computational
+cost.
+3DGS
+ 2DGS
+ QGS
+Figure 2. Demo and mesh reconstruction comparison on the Mip-
+NeRF 360 dataset. ellipsoids struggle to align accurately with sur-
+faces, producing coarse and incomplete meshes. Planes fail to cap-
+ture high-curvature regions, resulting in oversmoothed reconstruc-
+tions. In contrast, quadric surfaces effectively capture geometric
+edge regions, achieving detailed reconstruction results.
+To validate the effectiveness, we evaluate QGS on three
+benchmark datasets—MipNeRF360 [2], DTU [19], and
+Tanks and Temples [22]—and demonstrate state-of-the-art
+surface reconstruction accuracy. Our ablation studies re-
+veal that deformable primitives improve geometric fidelity
+by 33% over 2DGS [16], establishing QGS as a robust al-
+ternative for applications demanding higher geometric pre-
+cision. We summarize our key contributions as follows:
+• A quadric surfel representation that generalizes 2D Gaus-
+sians to higher-order surfaces (e.g., paraboloids), en-
+abling adaptive curvature modeling and capturing high
+frequency details.
+• Geodesic-aware density distributions, the first method to
+unify deformable primitives with surface-aligned density
+modeling via closed-form geodesic solvers.
+• State-of-the-art reconstruction: QGS reduces geomet-
+ric error by 33% over 2DGS and 27% over GOF on
+DTU [19] while maintaining competitive training and
+rendering speeds.
+2. Related work
+2.1. Novel View Synthesis
+Novel view synthesis has advanced rapidly, particularly
+since NeRF [31]. NeRF represents scene geometry and
+view-dependent appearance using a multi-layer perceptron
+(MLP) and optimizes it end-to-end through volumetric ren-
+dering to generate realistic images. Subsequent methods
+2
+
+===== PDF PAGE 3 =====
+
+have introduced various enhancements. Mip-NeRF [1],
+Mip-NeRF 360 [2], and Zip-NeRF [3] addressed aliasing is-
+sues by refining sampling strategies, while I-NGP [32] and
+DVGO [38] significantly improved training and rendering
+speeds by replacing MLPs with feature grids.
+More recently, 3DGS [21] has gained attention for its
+superior rendering quality and real-time performance, often
+surpassing NeRF [30, 33, 49, 54]. Mip-Splatting [49] intro-
+duced a smoothing filter to reduce high-frequency artifacts,
+while StopThePop [33] improved multi-view consistency
+through per-tile and per-pixel sorting. Scaffold-GS [30]
+optimized Gaussian distributions by reducing redundancy
+and improving rendering quality through anchor-based 3D
+Gaussian placement.
+2.2. Neural Surface Reconstruction
+Neural volumetric rendering methods often produce
+smoother and more complete reconstructions than tradi-
+tional approaches. NeuS [42] and V olSDF [45] intro-
+duced signed distance fields (SDF) to model scene geome-
+try within the NeRF framework [31]. Geo-NeuS [11] and
+NeuralWarp [12] further improved reconstruction by en-
+forcing multi-view consistency. Neuralangelo [24] reduced
+reliance on MLPs by incorporating feature grids and numer-
+ical gradients, enhancing geometric fidelity.
+However, neural rendering-based surface reconstruction
+often takes hours to converge using only image supervision.
+Additionally, the structured implicit representations make
+direct access and editing of scene geometry challenging.
+2.3. Gaussian Splatting Surface Reconstruction
+With the rapid advancement of 3DGS across various do-
+mains, Gaussian splatting methods have also significantly
+improved surface reconstruction. SuGaR [13] introduced
+regularization terms to encourage Gaussians to align with
+scene surfaces, constructing volumetric density fields from
+Gaussian ellipsoids and applying Poisson reconstruction
+[20] to extract meshes. GSDF [48] and NeuSG [6] com-
+bined 3D Gaussian ellipsoids with signed distance fields
+(SDFs), achieving high-quality geometric reconstructions
+and rendering results. Other approaches have leveraged
+ray-Gaussian intersections for improved accuracy. Rade-
+GS [51], GOF [50], and PGSR [5] computed ray-ellipsoid
+intersections to obtain unbiased depth estimates and applied
+normal consistency supervision from 2DGS [16] to achieve
+state-of-the-art reconstruction. 2DGS further refined this
+approach by flattening Gaussian ellipsoids into disks, bet-
+ter aligning primitives with surfaces while introducing ad-
+ditional regularization losses for enhanced geometric con-
+straints. MVG-splatting [25] extended 2DGS by incorpo-
+rating multi-view consistency constraints, enabling more
+complex surface reconstructions. In this work, we propose
+Quadratic Gaussian Splatting (QGS), a novel surface rep-
+Figure 3. Illustration of a Gaussian on a quadric surface. The blue
+dot marks the Gaussian centroid, the red dot indicates the ray-splat
+intersection, and the red line represents the geodesic.
+resentation based on quadric surfaces designed to improve
+the geometric fitting of primitives. We establish Gaussian
+distributions on quadrics, enabling end-to-end optimization.
+Additionally, by integrating multi-view consistency super-
+vision, QGS achieves state-of-the-art geometric reconstruc-
+tion and high-quality rendering.
+3. Method
+3.1. Preliminary
+Kerbl et al. [21] proposed representing a scene using 3D
+Gaussian ellipsoids as primitives and render images using
+differentiable volume splatting.
+C(p) =
+N −1X
+i=0
+G2D
+i (p)αici
+i−1Y
+j=0
+(1 − G2D
+j (p)αj) (1)
+Here, αi represents the opacity, ci denotes the color of
+each Gaussian primitive modeled by spherical harmonics,
+which is also used in our method, and p is the pixel co-
+ordinate. Finally, each Gaussian primitive is optimized by
+minimizing the photometric loss.
+GS mesh reconstruction. Vanilla 3DGS [21] can ren-
+der high-quality images, but it yields suboptimal results
+for scene geometry reconstruction. In subsequent surface
+reconstruction methods, volumetric approaches like GOF
+[50] and RadeGS [51] employ ray-splat intersection tech-
+niques, achieving SOTA reconstruction quality but limiting
+the consistency of normal and depth. In contrast, 2DGS [16]
+defines the 2D Gaussian distribution within a planar disk,
+which inherently provides consistent normals and depths
+across multiple views. But the disk is only a first-order
+approximation of the surface, which often leads to overly
+smooth reconstruction results in 2DGS, as shown in Fig 2.
+3.2. Quadratic Gaussian Splatting
+To enhance the geometric fitting capability of the surface
+representation, we present differentiable Quadratic Gaus-
+sian Splatting, as shown in Fig 1. We will first introduce the
+Quadric Gaussian Model, then discuss the splatting design
+for quadrics, and finally explain the optimization process.
+3
+
+===== PDF PAGE 4 =====
+
+centerlocal point
+ centerlocal point
+w/Euclid w/Geodesic
+Figure 4. Density distribution among deformable primitives
+(disk→paraboloid). (a) Euclidean distance fails to adapt to curva-
+ture during primitive deformation, distorting density distributions
+(uneven weight in the blue point). (b) Our geodesic distance fol-
+lows intrinsic curvature, maintaining spatial coherence across de-
+formation and preventing uneven splatting artifacts.
+Quadratic Gaussian Model. Given a homogeneous coor-
+dinate x = [ x, y, z,1]T ∈ R4, a quadric surface can be
+defined as the solution set to the following equation:
+f (x, y, z) = Ax2 + 2Bxy + 2Cxz + 2Dx + Ey 2
++ 2F yz+ 2Gy + Hz 2 + 2Iz + J
+=
+x y z 1
+
+
+A B C D
+B E F G
+C F H I
+D G I J
+
+
+
+
+x
+y
+z
+1
+
+
+= xT Qx = 0
+(2)
+We apply a congruent transformation to obtain the trans-
+formation from object space to parameter space.
+Q = T−T DT−1, with D symmetrical
+T =
+R c
+0 1
+ (3)
+Here, c denotes the position of the quadric, and R =
+[r1, r2, r3] denotes the orientation of the quadric in the ob-
+ject space. The matrix D defines the surface scale and
+shape: D = diag( s2
+1, s2
+2, s2
+3, 1) yields an ellipsoid, while
+D = diag(s2
+1, s2
+2, 0, 0) produces a plane.
+To compute the Gaussian weight at any surface point, we
+first define a measure on the surface to establish the Gaus-
+sian distribution. A straightforward approach is to construct
+the Gaussian distribution using Euclidean distance. How-
+ever, this leads to inconsistencies when the surface under-
+goes deformation, resulting in uneven splatting reconstruc-
+tion artifacts, as shown in Fig. 5. To address this, we use
+geodesic distance to ensure that weights adapt consistently
+to surface deformations. Fig. 4 shows a 1D illustration.
+However, not all geodesics have closed-form solu-
+tions. When Q is an ellipsoid or hyperboloid, computing
+the geodesic length typically requires numerical methods.
+Luckily, as we aim at surface reconstruction, we focus on
+(a) w/ Euclid
+ (b) w/ Geodesic
+Figure 5. Comparison between Euclidean and geodesic distances.
+The first row presents schematic illustrations, while the second
+row shows normal comparisons. The left column uses Euclidean
+distance, while the right column employs geodesic distance.
+paraboloid with the following form:
+f (x, y, z) = xT
+R c
+0 1
+−T
+D
+R c
+0 1
+−1
+x
+= ˆxT
+
+
+d11
+s2
+1
+0 0 0
+0 d22
+s2
+2
+0 0
+0 0 0 − d33
+2s3
+0 0 − d33
+2s3
+0
+
+ ˆx
+= d11
+s2
+1
+ˆx2 + d22
+s2
+2
+ˆy2 − d33
+s3
+ˆz = 0
+(4)
+Here and henceforth, we use ˆ· to denote Gaussian lo-
+cal coordinate. dii ∈ {0, ±1} determines whether the
+paraboloid is elliptic, hyperbolic, or planar. However, since
+dii is discrete, the primitive cannot transition smoothly be-
+tween elliptic and hyperbolic paraboloids. To resolve this,
+we introduce a signed scale for a differentiable transition
+between paraboloid types.
+f (ˆx, ˆy, ˆz) = sign(s1)
+s2
+1
+ˆx2 + sign(s2)
+s2
+2
+ˆy2 − 1
+s3
+ˆz = 0 (5)
+In vanilla 3DGS [21], the scale is obtained through the
+exp activation function, i.e., s(x) = exp( x). To introduce
+a sign, we add another variable t to control the sign, i.e.,
+s(x, t) = tanh(t) exp(x).
+Gaussian Distribution on Quadric. We will now describe
+how to define a Gaussian distribution on a paraboloid us-
+ing geodesic lines. First, paraboloid (Equation 5) could be
+expressed in explicit form:
+ˆz(ˆx, ˆy) = s3( sign(s1)
+s2
+1
+ˆx2 + sign(s2)
+s2
+2
+ˆy2) (6)
+We convert it isometrically into cylindrical coordinates,
+i.e. ˆx = ρ cos θ, ˆy = ρ sin θ. And we rewrite Equation 6 as:
+ˆz(θ, ρ) = s3( sign(s1) cos2 θ
+s2
+1
++ sign(s2) sin2 θ
+s2
+2
+)ρ2
+= a(θ)ρ2
+(7)
+Due to the paraboloid’s symmetry, for any point ˆp0 =
+(ρ0, θ0, ˆz(θ0, ρ0)), the intersection line of the plane θ = θ0
+4
+
+===== PDF PAGE 5 =====
+
+(a) normal
+ (b) curvature
+Figure 6. The (a) normal map and (b) curvature map of a scene.
+In the curvature map, blue indicates higher curvature and curved
+areas, while red indicates lower curvature and flatter areas.
+with the paraboloid: ˆz(θ0, ρ), ρ∈ (0, ρ0), is the geodesic to
+the origin. Then the geodesic distance is the arc length l of
+this curve, as shown in Fig 3.
+l(a, ρ0) =
+Z ρ0
+0
+p
+1 + (2at)2dt
+= ln(
+√
+u2 + 1 + u) + u
+√
+u2 + 1
+4a
+where u = 2aρ0
+(8)
+For the derivation of the integral, please refer to the sup-
+plementary materials. We then define the mean of the 2D
+Gaussian distribution on the surface at the origin of the
+quadric surface, with (s1, s2) representing the principal axis
+variances of the Gaussian. Since the contours of the 2D
+Gaussian distribution form an ellipse:
+ρ2 cos2 θ
+s2
+1
++ ρ2 sin2 θ
+s2
+2
+= 1 (9)
+Given a point (θ0, ρ0) on the ellipse, ρ0 represents the
+standard deviation of the 2D Gaussian distribution in the θ0
+direction.
+σ(θ0) = ρ0 = s1s2p
+(s2 cos θ0)2 + (s1 sin θ0)2 (10)
+Thus, for any point ˆp0 on the surface, we can define the
+corresponding Gaussian function value as:
+G(ˆp0(θ0, ρ0)) = exp(− (l(a(θ0), ρ0))2
+2(σ(θ0))2 ) (11)
+Notably, when|s3| →0, the paraboloid becomes equiva-
+lent to a disk. Furthermore, asx → 0, we have√1 + x → 1
+and ln(1 + x) ∼ x. Thus, as |s3| →0, we get a → 0 and
+l → ρ0 by Equation 25, meaning the geodesic distance be-
+comes equivalent to the Euclidean distance. This indicates
+that 2DGS can be regarded as a specific degenerate case of
+QGS, whose more generalized nature allows it to fit high-
+curvature regions effectively.
+3.2.1 Splatting
+Although Sigg et al. [35] derived the Ray-Quadric Inter-
+section, QGS integrates Gaussian distribution, necessitating
+a redefinition of the intersection for multi-view consistency.
+Ray-splat Intersection. Let the camera center in the Gaus-
+sian local space be denoted as ˆo ∈ R3×1 and the ray di-
+rection as ˆd ∈ R3×1. A point on the ray can be defined
+as ˆp = ˆo + tˆd. By substituting ˆp into the Equation 6, we
+solve a quadratic equation to obtain two intersection points:
+the nearer point ˆpn = (ˆxn, ˆyn, ˆzn) and the farther point
+ˆpf = (ˆxf , ˆyf , ˆzf ), with tn ≤ tf . To ensure multi-view con-
+sistency in QGS, only one valid point of the two is selected.
+First, if the geodesic distance of ˆpn is within 3σ(θn), we
+choose ˆpn. If not, we check if ˆpf is within 3σ(θf ). If
+so, we select ˆpf . If neither condition is met, we assume
+no intersection between the ray ˆp(t) and the primitive. This
+assumption is generally valid because the significant weight
+typically causes the first point to occlude the second point.
+The derivation is provided in the supplementary material.
+Normal and Curvature. Similar to 2DGS [16], QGS is a
+surface-based representation that naturally possesses multi-
+view consistent geometric properties, making it straightfor-
+ward to compute surface normals. Given any point ˆp0 =
+(ˆx0, ˆy0, ˆz(ˆx0, ˆy0)) on the surface, we can take the partial
+derivatives of the Equation 5, yielding:
+ˆn0(ˆp0) = ( 2sign(s1)
+s2
+1
+ˆx0, 2sign(s2)
+s2
+2
+ˆy0, − 1
+s3
+) (12)
+As QGS provides a second-order fit, it naturally outputs
+second-order geometric information like curvature, which
+describes surface bending. For each QGS primitive, the
+Gaussian curvature at the ray-splat intersection can be com-
+puted analytically, with detailed derivation available in the
+supplementary material. Let λ1 = sign( s1) · s3/s2
+1 and
+λ2 = sign(s2) · s3/s2
+2. The curvature at point ˆp0 is:
+ˆK0(ˆp0) = 4λ1λ2
+(1 + 4λ2
+1 ˆx2
+0 + 4λ2
+2 ˆy2
+0)2 (13)
+We render the normal map N and curvature map K by
+Equation 14 for a given viewpoint using alpha-blending, as
+shown in the Fig 6.
+{N, K} =
+N −1X
+i=0
+Giαi
+i−1Y
+j=0
+(1 − Gjαj){ni, Ki} (14)
+Per-pixel Resorting. We adopt the per-pixel resorting
+method from Stopthepop to address the depth pop-out is-
+sue, as illustrated in Fig 7. Implementation and derivation
+details are provided in the supplementary material.
+3.3. Optimization
+We now introduce the our training objectives during op-
+timization.
+5
+
+===== PDF PAGE 6 =====
+
+(a) w/o resorting
+ (b) w/ resorting
+Figure 7. Comparison of depth normals with and without resort-
+ing. Centroid-only sorting (a) introduces stripe artifacts, while re-
+sorting (b) produces smoother and more consistent normals.
+Depth Distortion. We adopt the depth distortion loss and
+normal consistency loss proposed by 2DGS [16].
+Ld =
+N −1X
+i=0
+i−1X
+j=0
+ωiωj(ti − tj)2 (15)
+Here, ωi = ¯αiTi denotes the alpha-blending weight of
+the i-th Gaussian, andti represents the depth at the ray-splat
+intersection. i, jindex the Gaussians along the ray.
+Curvature Guided Normal Consistency. 2DGS [16] in-
+troduces the normal consistency loss to ensure that all prim-
+itives on a ray are locally aligned with the actual surface.
+Ln =
+X
+i
+ωi(1 − nT
+i N) (16)
+Here, ni represents the splat normal facing the camera,
+while N is computed by differentiating the depth point p
+from neighboring pixels. However, neighboring pixels may
+violate the local planar assumption, particularly in edge re-
+gions. Using normal consistency loss in edge areas can in-
+troduce errors, contributing to the over-smoothing observed
+in 2DGS. A straightforward approach is to approximate ge-
+ometric edges using image edges, which can then guide nor-
+mal consistency supervision [5, 25]. However, we found
+that, in most scenes, image edges do not fully correspond to
+geometric edges, especially in uniformly lit areas. Thus, we
+use the curvature map, which more accurately corresponds
+to geometric edges and is efficiently and uniquely generated
+by QGS, to guide normal supervision.
+λK(K(u, v)) = 1 − sigmoid(ln(|K(u, v)| + ε)
+LKn(u, v) = λK(K(u, v))Ln(u, v) (17)
+Multi-view regularization Loss. To ensure a fairer com-
+parison with plane-based PGSR [5], we incorporate PGSR’s
+multi-view regularization, computing warp and photometric
+consistency losses via homography transformations.
+Hrn =Kn(Rrn + TrnnT
+r
+nTr Xr
+)K−1
+r
+LM v= 1
+V
+X
+pr∈V
+||pr − HnrHrnpr||+
+(1 − N CC(Ir(pr), In(Hrnpr)))
+(18)
+Here, nr represents the normal map, and Xr denotes the
+3D points projected from the depth map. Rrn represents
+the relative rotation, K is the camera intrinsic, pr denotes
+the pixel coordinates, and I refers to the image intensity.
+This loss enforces multi-view constraints by computing the
+reprojection error from the depth and normal maps, along
+with normalized cross-correlation (NCC) [47].
+Final Loss. Finally, we input a sparse point cloud and posed
+images to optimize QGS with the following loss function:
+L = Lc + λdLd + λnLKn + λM vLM v (19)
+4. Experiment
+We compared our method with several SOTA approaches
+across multiple datasets, including DTU [19], TNT [22],
+and Mip-NeRF 360 [2]. We evaluated geometry with F1-
+score and Chamfer Distance, and appearance with PSNR,
+SSIM, and LPIPS, followed by analysis and conclusions.
+4.1. Implementation Details.
+Rasterizer .We implemented Quadratic Splatting with cus-
+tom CUDA kernels on the 3DGS framework [21], extending
+the renderer to output depth distortion maps, depth maps,
+normal maps, and curvature maps. Since quadrics can be
+non-convex, we used rectangular truncation and approxi-
+mations to compute image bounding boxes, as detailed in
+the supplementary materials.
+Settings. We adopted the adaptive control strategy from
+3DGS [21]. Similar to 2DGS [16], QGS projects the 3D
+center gradient onto screen space instead of using the 2D
+projected gradient. A gradient threshold of 0.3 and a percent
+dense value of 0.001 ensure consistent point cloud number
+with other methods. All experiments were conducted on a
+single A6000 GPU.
+Mesh Extraction. We used median depth (i.e., tmedian =
+max ti|Ti > 0.5) as the final output depth. Then we fused
+the depth maps using Truncated Signed Distance Fusion
+(TSDF) with Open3D [53]. Following the 2DGS setup, we
+set the voxel size to 0.004 and truncation threshold to 0.02.
+4.2. Comparison.
+Geometry Evaluation. In all experiments, evaluations
+were performed at half the image resolution. To clearly
+demonstrate the improvement introduced by our quadric
+surfels and to maintain consistency with other methods, we
+denote the variant of QGS without multi-view regulariza-
+tion loss as QGS w/o MV . In Table 1, we compared QGS
+with implicit [24, 42, 45] and explicit [5, 13, 16, 48, 50, 52]
+SOTA reconstruction methods on the DTU dataset using
+Chamfer Distance as the metric. As shown in Table 1, our
+method outperforms both implicit and explicit approaches
+on the DTU dataset. Furthermore, even without multi-
+view regularization, our method surpasses others in accu-
+6
+
+===== PDF PAGE 7 =====
+
+scan24
+scan65
+scan118
+Reference Image
+ 2DGS
+ GOF
+ PGSR
+ Ours
+Figure 8. Qualitative geometric reconstruction comparisons on the DTU dataset. Our method achieves reconstructions of higher quality
+and greater detail.
+CD (mm)↓ 24 37 40 55 63 65 69 83 97 105 106 110 114 118 122 Mean Time
+NeuS [42] 1.00 1.37 0.93 0.43 1.10 0.65 0.57 1.48 1.09 0.83 0.52 1.20 0.35 0.49 0.54 0.84 >12h
+V olSDF [45] 1.14 1.26 0.81 0.49 1.25 0.70 0.72 1.29 1.18 0.70 0.66 1.08 0.42 0.61 0.55 0.86 >12h
+Neuralangelo [24] 0.37 0.72 0.35 0.35 0.87 0.54 0.53 1.29 0.97 0.73 0.47 0.74 0.32 0.41 0.43 0.61 >128h
+3DGS [21] 2.14 1.53 2.08 1.68 3.49 2.21 1.43 2.07 2.22 1.75 1.79 2.55 1.53 1.52 1.50 1.96 11.2min
+Gaussian surfels [8]0.66 0.93 0.54 0.41 1.06 1.14 0.85 1.29 1.53 0.79 0.82 1.58 0.45 0.66 0.53 0.88 6.7min
+SuGaR[13] 1.47 1.33 1.13 0.61 2.25 1.71 1.15 1.63 1.62 1.07 0.79 2.45 0.98 0.88 0.79 1.33 1h
+2DGS [16] 0.48 0.91 0.39 0.39 1.01 0.83 0.81 1.36 1.27 0.76 0.70 1.40 0.40 0.76 0.52 0.80 19.2min
+GOF [50] 0.50 0.82 0.37 0.37 1.12 0.74 0.73 1.18 1.29 0.68 0.77 0.90 0.42 0.66 0.49 0.74 1h
+GSDF [48] 0.59 0.94 0.46 0.38 1.30 0.77 0.73 1.59 1.29 0.76 0.59 1.22 0.38 0.52 0.51 0.80 32min
+GS-pull [52] 0.51 0.56 0.46 0.39 0.82 0.67 0.85 1.37 1.25 0.73 0.54 1.39 0.35 0.88 0.42 0.75 22min
+Ours w/o MV 0.46 0.76 0.40 0.38 0.92 0.80 0.76 1.25 0.95 0.67 0.62 1.20 0.38 0.60 0.47 0.71 25min
+PGSR [5] 0.40 0.60 0.39 0.37 0.78 0.59 0.53 1.18 0.67 0.63 0.48 0.62 0.34 0.42 0.39 0.56 40min
+Ours 0.38 0.62 0.37 0.38 0.75 0.55 0.51 1.12 0.68 0.61 0.46 0.58 0.35 0.41 0.40 0.54 48min
+Table 1. Quantitative Chamfer Distance comparison on the DTU dataset. Our method achieves the best performance both with and without
+multi-view regularization. , , denote the best, second best, and third best results, respectively.
+F1-Score↑ Geo-NeuS N-angelo2DGS GOF Ours w/o MVPGSR Ours
+Barn 0.33 0.70 0.41 0.51 0.46 0.52 0.55Caterpillar 0.26 0.36 0.24 0.41 0.32 0.38 0.40Courthouse 0.12 0.28 0.16 0.28 0.26 0.26 0.28Ignatius 0.72 0.89 0.52 0.68 0.79 0.77 0.81Meetingroom0.20 0.32 0.17 0.28 0.25 0.29 0.31Truck 0.45 0.48 0.45 0.58 0.60 0.62 0.64Mean 0.35 0.50 0.33 0.46 0.45 0.47 0.50Time >24h >127h 34min 114min43min 66min 75min
+Table 2. Quantitative F1-Score comparison of QGS with GS-like
+and NeRF-like methods on the TNT dataset. QGS outperforms all
+methods, achieving state-of-the-art reconstruction results.
+racy while maintaining competitive speed. This improve-
+ment stems from the superior geometric fitting capability of
+quadrics, which enables finer detail preservation, as illus-
+trated in Fig 8.
+In Table 2, we also evaluated QGS and other SOTA
+methods [5, 11, 16, 24, 50] on the TNT dataset using F1-
+score. Without multi-view regularization, our method sig-
+nificantly outperforms the disk-based 2DGS and achieves
+comparable results to GOF while requiring only half the
+computation time. With multi-view regularization, it sur-
+passes all methods in reconstruction accuracy. Additionally,
+we provide a qualitative comparison between QGS without
+multi-view regularization and 2DGS to further demonstrate
+the enhanced geometric fitting capability of quadric surfels,
+as shown in Fig 9.
+Rendering Evaluation. We compared rendering quality on
+7
+
+===== PDF PAGE 8 =====
+
+(a) 2DGS
+ (b) QGS w/o MV
+Figure 9. Mesh reconstruction comparison between 2DGS and
+QGS w/o MV . The first row shows the Meetingroom in TNT
+dataset, and the second row shows the kitchen scene in Mip-NeRF
+360 dataset.
+Indoor scenes Outdoor scenesPSNR↑ SSIM↑ LPIPS↓ PSNR↑ SSIM↑ LPIPS↓
+NeRF 26.84 0.790 0.370 21.46 0.458 0.515Deep Blending26.40 0.844 0.261 21.54 0.524 0.364i-NGP 29.15 0.880 0.216 22.90 0.566 0.371Mip-NeRF36031.72 0.917 0.180 24.47 0.691 0.283
+3DGS 30.52 0.921 0.199 24.45 0.728 0.240SuGar 29.44 0.911 0.216 22.76 0.631 0.3492DGS 30.39 0.924 0.182 24.33 0.709 0.284GOF 30.80 0.928 0.167 24.76 0.742 0.225Ours w/o MV30.48 0.926 0.166 24.56 0.724 0.239
+PGSR 30.35 0.924 0.176 24.29 0.718 0.236Ours 30.45 0.919 0.184 24.32 0.706 0.242
+Table 3. Quantitative comparison of appearance between QGS,
+GS-like, and NeRF-like methods on the Mip-NeRF 360 dataset.
+the Mip-NeRF360 dataset with baseline approaches. As a
+surface-based method, QGS achieves competitive render-
+ing results in indoor scenes, as shown in Table 3, but per-
+forms less effectively in outdoor environments. We attribute
+this to QGS’s higher geometric fitting capability, which may
+lead to overfitting in regions with sparse views or low tex-
+ture. Future work could explore additional regularization
+constraints, particularly on the curvature of quadric sur-
+faces, to address this issue.
+4.3. Ablation
+In this section, we assess the impact of individual QGS
+components on reconstruction quality, including per-pixel
+resorting, curvature-guided normal consistency, and multi-
+view regularization, as presented in Table 4 and Fig 10. We
+denote w/o sort as the absence of per-pixel resorting, w/o
+λK as the absence of curvature-guided normal consistency,
+and w/o MV as the absence of multi-view regularization.
+We observe that: (a) Disabling curvature guidance fills fine
+gaps in the normal map, reducing reconstruction quality.
+(b) The absence of per-pixel sorting similarly fills gaps and
+F1-Score↑ B C CH I M T mean
+Full model 0.55 0.40 0.28 0.81 0.31 0.64 0.50
+w/o Sort 0.53 0.39 0.26 0.77 0.29 0.62 0.48
+w/oλK 0.56 0.37 0.27 0.80 0.29 0.62 0.49
+w/o MV 0.46 0.32 0.26 0.79 0.25 0.60 0.45
+Table 4. Quantitative ablation study on the TNT dataset. We
+present ablation results for Barn (B), Caterpillar (C), Courthouse
+(CH), Ignatius (I), Meeting Room (M), and Truck (T). Our full
+setting achieves the best performance.
+(a) w/o λK
+ (b) w/o Sort
+ (c) w/o MV
+ (d) Full
+Figure 10. Ablation study. The full setting achieves the highest
+reconstruction quality.
+Setting w/o MV s3 fixed w/ Euclid
+Mean F1↑ 0.45 0.37 0.38
+Table 5. Ablation study without multi-view regularization on the
+TNT dataset. Fixing the quadric as a disk or using Euclidean dis-
+tance optimization both result in reduced reconstruction quality.
+leads to uneven surfaces. (c) Disabling multi-view regular-
+ization causes overfitting in low-texture regions, resulting in
+surface artifacts, such as dents on the front of the truck.
+Additionally, we conducted ablation studies without
+multi-view regularization to isolate and evaluate the effec-
+tiveness of quadrics. Specifically, we fixed the quadric’s
+z-axis scale to 0.001, approximating it as a disk (denoted as
+s3 fixed). We also evaluated optimization using Euclidean
+distance (denoted as w/ Euclid). Both modifications signif-
+icantly reduced reconstruction quality, as shown in Table 5.
+5. Conclusion
+In this work, we introduce Quadratic Gaussian Splatting,
+a variant of GS-like methods, designed to reconstruct ac-
+curate scene geometry and recover finer details. QGS is
+the first to introduce quadric surfaces to Gaussian Splatting,
+defining Gaussian distributions in non-Euclidean space to
+improve fitting and capture second-order curvature. We
+achieve SOTA geometric reconstruction and competitive
+rendering results on various indoor and outdoor datasets.
+Additional results are in the supplementary materials.
+Acknowledgement
+This work was supported by the National Natural
+Science Foundation of China (Grants U22B2055 and
+62273345), the Beijing Natural Science Foundation (Grant
+L223003), and the Key R&D Project in Henan Province
+(Grant 231111210300).
+8
+
+===== PDF PAGE 9 =====
+
+References
+[1] Jonathan T Barron, Ben Mildenhall, Matthew Tancik, Peter
+Hedman, Ricardo Martin-Brualla, and Pratul P Srinivasan.
+Mip-nerf: A multiscale representation for anti-aliasing neu-
+ral radiance fields. In Proceedings of the IEEE/CVF inter-
+national conference on computer vision , pages 5855–5864,
+2021. 3
+[2] Jonathan T Barron, Ben Mildenhall, Dor Verbin, Pratul P
+Srinivasan, and Peter Hedman. Mip-nerf 360: Unbounded
+anti-aliased neural radiance fields. In Proceedings of
+the IEEE/CVF conference on computer vision and pattern
+recognition, pages 5470–5479, 2022. 2, 3, 6, 4
+[3] Jonathan T Barron, Ben Mildenhall, Dor Verbin, Pratul P
+Srinivasan, and Peter Hedman. Zip-nerf: Anti-aliased
+grid-based neural radiance fields. In Proceedings of the
+IEEE/CVF International Conference on Computer Vision ,
+pages 19697–19705, 2023. 3
+[4] Brian Chao, Hung-Yu Tseng, Lorenzo Porzi, Chen Gao,
+Tuotuo Li, Qinbo Li, Ayush Saraf, Jia-Bin Huang, Johannes
+Kopf, Gordon Wetzstein, and Changil Kim. Textured gaus-
+sians for enhanced 3d scene appearance modeling. InCVPR,
+2025. 1
+[5] Danpeng Chen, Hai Li, Weicai Ye, Yifan Wang, Weijian
+Xie, Shangjin Zhai, Nan Wang, Haomin Liu, Hujun Bao,
+and Guofeng Zhang. Pgsr: Planar-based gaussian splatting
+for efficient and high-fidelity surface reconstruction. arXiv
+preprint arXiv:2406.06521, 2024. 1, 3, 6, 7, 4
+[6] Hanlin Chen, Chen Li, and Gim Hee Lee. Neusg: Neural im-
+plicit surface reconstruction with 3d gaussian splatting guid-
+ance. arXiv preprint arXiv:2312.00846, 2023. 3
+[7] Yiwen Chen, Zilong Chen, Chi Zhang, Feng Wang, Xi-
+aofeng Yang, Yikai Wang, Zhongang Cai, Lei Yang, Huaping
+Liu, and Guosheng Lin. Gaussianeditor: Swift and control-
+lable 3d editing with gaussian splatting. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 21476–21485, 2024. 1
+[8] Pinxuan Dai, Jiamin Xu, Wenxiang Xie, Xinguo Liu,
+Huamin Wang, and Weiwei Xu. High-quality surface recon-
+struction using gaussian surfels. In ACM SIGGRAPH 2024
+Conference Papers, pages 1–11, 2024. 2, 7
+[9] Laura Downs, Anthony Francis, Nate Koenig, Brandon Kin-
+man, Ryan Hickman, Krista Reymann, Thomas B McHugh,
+and Vincent Vanhoucke. Google scanned objects: A high-
+quality dataset of 3d scanned household items. In 2022 In-
+ternational Conference on Robotics and Automation (ICRA),
+pages 2553–2560. IEEE, 2022. 1
+[10] Yutao Feng, Xiang Feng, Yintong Shang, Ying Jiang, Chang
+Yu, Zeshun Zong, Tianjia Shao, Hongzhi Wu, Kun Zhou,
+Chenfanfu Jiang, et al. Gaussian splashing: Dynamic
+fluid synthesis with gaussian splatting. arXiv preprint
+arXiv:2401.15318, 2024. 1
+[11] Qiancheng Fu, Qingshan Xu, Yew Soon Ong, and Wenbing
+Tao. Geo-neus: Geometry-consistent neural implicit surfaces
+learning for multi-view reconstruction. Advances in Neural
+Information Processing Systems, 35:3403–3416, 2022. 2, 3,
+7
+[12] Josif Grabocka and Lars Schmidt-Thieme. Neuralwarp:
+Time-series similarity with warping networks.arXiv preprint
+arXiv:1812.08306, 2018. 3
+[13] Antoine Gu ´edon and Vincent Lepetit. Sugar: Surface-
+aligned gaussian splatting for efficient 3d mesh reconstruc-
+tion and high-quality mesh rendering. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 5354–5363, 2024. 3, 6, 7
+[14] Abdullah Hamdi, Luke Melas-Kyriazi, Jinjie Mai, Guocheng
+Qian, Ruoshi Liu, Carl V ondrick, Bernard Ghanem, and
+Andrea Vedaldi. Ges: Generalized exponential splatting
+for efficient radiance field rendering. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 19812–19822, 2024. 1, 2
+[15] Jan Held, Renaud Vandeghen, Abdullah Hamdi, Adrien
+Deliege, Anthony Cioppa, Silvio Giancola, Andrea Vedaldi,
+Bernard Ghanem, and Marc Van Droogenbroeck. 3d convex
+splatting: Radiance field rendering with 3d smooth convexes.
+arXiv preprint arXiv:2411.14974, 2024. 1
+[16] Binbin Huang, Zehao Yu, Anpei Chen, Andreas Geiger, and
+Shenghua Gao. 2d gaussian splatting for geometrically ac-
+curate radiance fields. In ACM SIGGRAPH 2024 Conference
+Papers, pages 1–11, 2024. 1, 2, 3, 5, 6, 7, 4
+[17] Yiming Huang, Beilei Cui, Long Bai, Ziqi Guo, Mengya Xu,
+and Hongliang Ren. Endo-4dgs: Distilling depth ranking for
+endoscopic monocular scene reconstruction with 4d gaussian
+splatting. arXiv preprint arXiv:2401.16416, 2024. 1
+[18] Yi-Hua Huang, Ming-Xian Lin, Yang-Tian Sun, Ziyi Yang,
+Xiaoyang Lyu, Yan-Pei Cao, and Xiaojuan Qi. Deformable
+radial kernel splatting. arXiv preprint arXiv:2412.11752 ,
+2024. 1, 2
+[19] Rasmus Jensen, Anders Dahl, George V ogiatzis, Engin Tola,
+and Henrik Aanæs. Large scale multi-view stereopsis eval-
+uation. In Proceedings of the IEEE conference on computer
+vision and pattern recognition, pages 406–413, 2014. 2, 6, 4
+[20] Michael Kazhdan, Matthew Bolitho, and Hugues Hoppe.
+Poisson surface reconstruction. In Proceedings of the fourth
+Eurographics symposium on Geometry processing, 2006. 3
+[21] Bernhard Kerbl, Georgios Kopanas, Thomas Leimk ¨uhler,
+and George Drettakis. 3d gaussian splatting for real-time
+radiance field rendering. ACM Transactions on Graphics, 42
+(4), 2023. 1, 2, 3, 4, 6, 7
+[22] Arno Knapitsch, Jaesik Park, Qian-Yi Zhou, and Vladlen
+Koltun. Tanks and temples: Benchmarking large-scale scene
+reconstruction. ACM Transactions on Graphics (ToG) , 36
+(4):1–13, 2017. 2, 6, 4
+[23] Haolin Li, Jinyang Liu, Mario Sznaier, and Octavia
+Camps. 3d-hgs: 3d half-gaussian splatting. arXiv preprint
+arXiv:2406.02720, 2024. 1
+[24] Zhaoshuo Li, Thomas M ¨uller, Alex Evans, Russell H Tay-
+lor, Mathias Unberath, Ming-Yu Liu, and Chen-Hsuan Lin.
+Neuralangelo: High-fidelity neural surface reconstruction. In
+Proceedings of the IEEE/CVF Conference on Computer Vi-
+sion and Pattern Recognition, pages 8456–8465, 2023. 3, 6,
+7
+[25] Zhuoxiao Li, Shanliang Yao, Yijie Chu, Angel F Garcia-
+Fernandez, Yong Yue, Eng Gee Lim, and Xiaohui Zhu.
+9
+
+===== PDF PAGE 10 =====
+
+Mvg-splatting: Multi-view guided gaussian splatting with
+adaptive quantile-based geometric consistency densification.
+arXiv preprint arXiv:2407.11840, 2024. 3, 6
+[26] Jiaqi Lin, Zhihao Li, Xiao Tang, Jianzhuang Liu, Shiyong
+Liu, Jiayue Liu, Yangdi Lu, Xiaofei Wu, Songcen Xu, You-
+liang Yan, et al. Vastgaussian: Vast 3d gaussians for large
+scene reconstruction. In Proceedings of the IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition, pages
+5166–5175, 2024. 1
+[27] Youtian Lin, Zuozhuo Dai, Siyu Zhu, and Yao Yao.
+Gaussian-flow: 4d reconstruction with dynamic 3d gaus-
+sian particle. In Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition, pages 21136–
+21145, 2024. 1
+[28] Yang Liu, He Guan, Chuanchen Luo, Lue Fan, Junran Peng,
+and Zhaoxiang Zhang. Citygaussian: Real-time high-quality
+large-scale scene rendering with gaussians. arXiv preprint
+arXiv:2404.01133, 2024. 1
+[29] Yang Liu, Chuanchen Luo, Zhongkai Mao, Junran Peng, and
+Zhaoxiang Zhang. Citygaussianv2: Efficient and geometri-
+cally accurate reconstruction for large-scale scenes. arXiv
+preprint arXiv:2411.00771, 2024. 1
+[30] Tao Lu, Mulin Yu, Linning Xu, Yuanbo Xiangli, Limin
+Wang, Dahua Lin, and Bo Dai. Scaffold-gs: Structured 3d
+gaussians for view-adaptive rendering. In Proceedings of
+the IEEE/CVF Conference on Computer Vision and Pattern
+Recognition, pages 20654–20664, 2024. 3
+[31] Ben Mildenhall, Pratul P Srinivasan, Matthew Tancik,
+Jonathan T Barron, Ravi Ramamoorthi, and Ren Ng. Nerf:
+Representing scenes as neural radiance fields for view syn-
+thesis. Communications of the ACM, 65(1):99–106, 2021. 2,
+3
+[32] Thomas M ¨uller, Alex Evans, Christoph Schied, and Alexan-
+der Keller. Instant neural graphics primitives with a mul-
+tiresolution hash encoding. ACM transactions on graphics
+(TOG), 41(4):1–15, 2022. 3
+[33] Lukas Radl, Michael Steiner, Mathias Parger, Alexan-
+der Weinrauch, Bernhard Kerbl, and Markus Steinberger.
+Stopthepop: Sorted gaussian splatting for view-consistent
+real-time rendering. ACM Transactions on Graphics (TOG),
+43(4):1–17, 2024. 2, 3
+[34] Victor Rong, Jingxiang Chen, Sherwin Bahmani, Kiriakos N
+Kutulakos, and David B Lindell. Gstex: Per-primitive tex-
+turing of 2d gaussian splatting for decoupled appearance and
+geometry modeling. arXiv preprint arXiv:2409.12954, 2024.
+1, 2
+[35] Christian Sigg, Tim Weyrich, Mario Botsch, and Markus H
+Gross. Gpu-based ray-casting of quadratic surfaces. In
+PBG@ SIGGRAPH, pages 59–65, 2006. 2, 5
+[36] Yunzhou Song, Heguang Lin, Jiahui Lei, Lingjie Liu, and
+Kostas Daniilidis. Hdgs: Textured 2d gaussian splatting for
+enhanced scene rendering, 2024. 1
+[37] James Johnston Stoker. Differential geometry. John Wiley &
+Sons, 2011. 3
+[38] Cheng Sun, Min Sun, and Hwann-Tzong Chen. Direct voxel
+grid optimization: Super-fast convergence for radiance fields
+reconstruction. In Proceedings of the IEEE/CVF conference
+on computer vision and pattern recognition , pages 5459–
+5469, 2022. 3
+[39] David Svitov, Pietro Morerio, Lourdes Agapito, and Alessio
+Del Bue. Billboard splatting (bbsplat): Learnable tex-
+tured primitives for novel view synthesis. arXiv preprint
+arXiv:2411.08508, 2024. 1, 2
+[40] Rafał Tobiasz, Grzegorz Wilczy ´nski, Marcin Mazur,
+Sławomir Tadeja, and Przemysław Spurek. Meshsplats:
+Mesh-based rendering with gaussian splatting initialization.
+arXiv preprint arXiv:2502.07754, 2025. 1
+[41] Joanna Waczy ´nska, Piotr Borycki, Sławomir Tadeja, Jacek
+Tabor, and Przemysław Spurek. Games: Mesh-based adapt-
+ing and modification of gaussian splatting. arXiv preprint
+arXiv:2402.01459, 2024. 1
+[42] Peng Wang, Lingjie Liu, Yuan Liu, Christian Theobalt, Taku
+Komura, and Wenping Wang. Neus: Learning neural implicit
+surfaces by volume rendering for multi-view reconstruction.
+arXiv preprint arXiv:2106.10689, 2021. 3, 6, 7
+[43] Sebastian Weiss and Derek Bradley. Gaussian billboards:
+Expressive 2d gaussian splatting with textures. arXiv
+preprint arXiv:2412.12734, 2024. 1, 2
+[44] Haozhe Xie, Zhaoxi Chen, Fangzhou Hong, and Ziwei Liu.
+Gaussiancity: Generative gaussian splatting for unbounded
+3d city generation. arXiv preprint arXiv:2406.06526, 2024.
+1
+[45] Lior Yariv, Jiatao Gu, Yoni Kasten, and Yaron Lipman. V ol-
+ume rendering of neural implicit surfaces. Advances in Neu-
+ral Information Processing Systems, 34:4805–4815, 2021. 3,
+6, 7
+[46] Wang Yifan, Felice Serena, Shihao Wu, Cengiz ¨Oztireli, and
+Olga Sorkine-Hornung. Differentiable surface splatting for
+point-based geometry processing. ACM Trans. Graph., 38
+(6), 2019. 1, 2
+[47] Jae-Chern Yoo and Tae Hee Han. Fast normalized cross-
+correlation. Circuits, systems and signal processing, 28:819–
+843, 2009. 6
+[48] Mulin Yu, Tao Lu, Linning Xu, Lihan Jiang, Yuanbo Xiangli,
+and Bo Dai. Gsdf: 3dgs meets sdf for improved rendering
+and reconstruction. arXiv preprint arXiv:2403.16964, 2024.
+3, 6, 7
+[49] Zehao Yu, Anpei Chen, Binbin Huang, Torsten Sattler, and
+Andreas Geiger. Mip-splatting: Alias-free 3d gaussian splat-
+ting. In Proceedings of the IEEE/CVF Conference on Com-
+puter Vision and Pattern Recognition , pages 19447–19456,
+2024. 3
+[50] Zehao Yu, Torsten Sattler, and Andreas Geiger. Gaussian
+opacity fields: Efficient and compact surface reconstruc-
+tion in unbounded scenes. arXiv preprint arXiv:2404.10772,
+2024. 1, 3, 6, 7, 4
+[51] Baowen Zhang, Chuan Fang, Rakesh Shrestha, Yixun Liang,
+Xiaoxiao Long, and Ping Tan. Rade-gs: Rasterizing depth in
+gaussian splatting. arXiv preprint arXiv:2406.01467, 2024.
+3
+[52] Wenyuan Zhang, Yu-Shen Liu, and Zhizhong Han. Neu-
+ral signed distance function inference through splatting 3d
+gaussians pulled on zero-level set. Advances in Neural In-
+formation Processing Systems, 37:101856–101879, 2025. 6,
+7
+10
+
+===== PDF PAGE 11 =====
+
+[53] Qian-Yi Zhou, Jaesik Park, and Vladlen Koltun. Open3d:
+A modern library for 3d data processing. arXiv preprint
+arXiv:1801.09847, 2018. 6
+[54] Xiaoyu Zhou, Zhiwei Lin, Xiaojun Shan, Yongtao Wang,
+Deqing Sun, and Ming-Hsuan Yang. Drivinggaussian:
+Composite gaussian splatting for surrounding dynamic au-
+tonomous driving scenes. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition ,
+pages 21634–21643, 2024. 1, 3
+11
+
+===== PDF PAGE 12 =====
+
+Quadratic Gaussian Splatting: High Quality Surface Reconstruction with
+Second-order Geometric Primitives
+Supplementary Material
+In this supplementary material, we provide detailed ex-
+planations of the following: (1) Comparison of quadric
+(QGS) and disk (2DGS [16]). (2) Calculation of the pro-
+jected bounding box of primitives. (3) Details of per-tile
+and per-pixel sorting. (4) Solving the ray-primitive inter-
+section equation and numerical handling. (5) Derivation of
+the geodesic distance formula integration. (6) Derivation of
+Gaussian curvature. (7) We present more qualitative results.
+Comparison of Disk and Quadric
+We visualize the primitives of QGS (Quadric) and 2DGS
+(Disk), as shown in Fig 11. It can be observed that quadrics
+tightly conform to the surface in a curved manner, with a
+more noticeable fit in regions of high curvature.
+Details of Bounding Box Calculation.
+In 2DGS/3DGS [16, 21], Gaussian primitives are en-
+closed convex representations, making it straightforward
+and convenient to compute their bounding box on the im-
+age, as shown in the first column of Fig 12.
+However, QGS includes concave cases, and geodesic
+distance complicates analytical determination of the Gaus-
+sian primitive’s rendered portion during preprocessing.
+Specifically, the geodesic function Equation 10 in the main
+text lacks an elementary inverse, so computing the equipo-
+tential ρ(θ0) = {l−1(l0) : l0 = σ(θ0)}, requires numeri-
+cal or approximate solutions. Moreover, even with an an-
+alytical solution for ρ(θ0) = l−1(σ(θ0)), the Gaussian dis-
+tribution in non-Euclidean space means equipotential lines
+may not fully enclose the primitive, requiring extra bound-
+ary calculations. A straightforward approach is to use the
+(a) Mesh
+ (b) Disk
+ (c) Quadric
+Figure 11. Visualizaion results on GSO dataset [9]. (a) shows
+the ground truth mesh, (b) displays the disk primitives, and (c)
+presents the quadric primitives.
+Figure 12. Comparison diagram of the bounding boxes between
+loose and tight case.
+a = 0.01
+ a = 0.1
+ a = 0.5
+Figure 13. Comparison diagram of the approximate function ver-
+sus the geodesic function. The red line represents the approximate
+function, while the black line represents the geodesic function.
+projection of the quadric’s 3D bounding box as the 2D
+bounding box, as shown in Fig 12 (a). Its eight vertices are
+projected onto the image plane, and their 2D axis-aligned
+bounding box (AABB) is used as the 2D bounding box, as
+illustrated in Fig 12 (c). However, this loose case signifi-
+cantly enlarges the 2D bounding box, leading to a decrease
+in efficiency. To address this, we construct a tighter bound-
+ing box using the quadric’s tangent planes, as shown in Fig
+12 (b). Specifically, we first scale the geodesic function to a
+quadratic polynomial function:
+l(a, ρ) ≈ ˆl(a, ρ) = 4|a|ρ2 + 6ρ
+7 (20)
+Given the direction θ0, we obtain the variance of the Gaus-
+sian distribution σ0(θ0). The root of the equation ˆl(a, ρ) −
+σ0 = 0 in this direction can be calculated as:
+ρ0,1 = −6 ±
+p
+36 + 112|a|σ0
+8|a| (21)
+The comparison between the approximate function and the
+geodesic distance function is shown in Fig 13, demonstrat-
+ing that the two functions nearly overlap.
+Since the Equation 20 through the origin, we take its
+positive root, representing the horizontal distance from the
+primitive’s vertex at a geodesic distance of σ0(θ0). We
+compute this for the major and minor axes, i.e. θ = 0
+and θ = π/2, yielding ρ1 and ρ2, and obtain four points:
+(±ρ1, 0, ρ2
+1), (0, ±ρ2, ρ2
+2). We then compute the intersec-
+tion of the tangent planes at these four points with the plane
+z = 0.
+x1 = ± ρ1s1 − ρ2
+1
+s1
+, x 2 = ± ρ2s2 − ρ2
+2
+s2
+(22)
+At this stage, we obtain a 3D truncated pyramid with top
+dimensions ρ1 × ρ2, bottom dimensions x1 × x2, and height
+1
+
+===== PDF PAGE 13 =====
+
+Mip-NeRF360 TNT
+Storage FPS Training Time Storage FPS
+2DGS 556MB 15.34 1h5min 218MB 31.66
+GOF 825MB 7.61 2h12min 367MB 13.45
+QGS 688MB 7.92 1h48min 274MB 13.27
+QGS w/ TB 641MB 14.15 1h13min 263MB 25.36
+Table 6. Speed and storage comparison on the Mip-NeRF 360 [2]
+and TNT [22] datasets. With a tighter bounding box, QGS
+achieves a noticeable speed improvement.
+max(ρ2
+1, ρ2
+2). We then project its eight vertices onto the im-
+age plane and determine the minimum 2D bounding box
+enclosing the resulting polygon as shown in Fig 12 (d).
+By introducing a tighter bounding box and optimizing
+global memory access on the GPU, QGS achieves twice the
+speed. We denote the accelerated QGS as QGS w/ TB and
+compare the storage and speed of different methods on the
+Mip-NeRF 360 and TNT datasets as shown in Table 6.
+Details of Per-tile Sorting and Per-pixel Resorting
+2DGS [16] suggests the surface lies at the median in-
+tersection point where opacity reaches 0.5. However, for
+surface-based representations like 2DGS and QGS, the
+Gaussian distribution is concentrated on the surface, mak-
+ing the alpha-blending order more sensitive.
+To address this, we introduce StopThePop’s per-tile sort-
+ing and per-pixel resorting [33] for more precise ordering.
+Specifically, for each 16 × 16 pixel tile, we compute the in-
+tersection depth using the ray from the pixel closest to the
+projected vertex of the quadric surface and apply this depth
+to all 256 pixels for tile-based global sorting. As shown
+in Fig 7 in the main text, this method effectively removes
+streak-like inconsistencies but introduces minor blocky ar-
+tifacts due to approximating with a single ray per tile. Then
+we adopt StopThePop’s per-pixel local resorting to reorder
+the Gaussians along each ray, to eliminate blocky incon-
+sistencies. Specifically, after calculating each Gaussian’s
+depth, normal, and other properties, we do not use them for
+alpha-blending immediately. Instead, we store them in an 8-
+length buffer array, and once the buffer is full, we select the
+closest Gaussian for alpha-blending. In original 3DGS, for-
+ward and backward computations use different traversal or-
+ders, causing the buffering mechanism to produce inconsis-
+tent rendering. Thus, following StopThePop’s strategy, we
+perform gradient computation in a near-to-far order, which
+requires modifying the original gradient formulas. For vol-
+umetric rendering maps, we can uniformly express them as:
+ˆX =
+N −1X
+i=0
+¯αiTiXi, where ¯αi = αigi, Ti =
+i−1Y
+j=0
+(1 − ¯αj)
+Where Xi represents properties such as the color, depth,
+normal, or curvature of the primitives. The gradient com-
+putation in a back-to-front order is given as follows:
+∂ ˆX
+∂ ¯αi
+= (Xi −
+PN
+j=i+1 Xj ¯αjTj
+Ti+1
+)Ti
+We rewrite it as front-to-back form:
+∂ ˆX
+∂ ¯αi
+= (Xi −
+ˆX − Pi
+j=0 Xj ¯αjTj
+Ti+1
+)Ti
+Ensuring that the backward computation follows the same
+order as the forward computation. Fortunately, the gradient
+computation order does not affect the distortion loss, mean-
+ing no additional derivation is needed for the distortion loss.
+Figure 14. Illustration of approximate intersections. The blue
+thick line represents the depth of the approximate intersection.
+Details of Ray-splat Intersection
+Given the camera center ˆo = [ˆo1, ˆo2, ˆo3]T and ray direc-
+tion ˆr = [ˆr1, ˆr2, ˆr3]T in the Gaussian coordinate system,
+the ray can be expressed as:
+ˆx =
+
+
+ˆo1 + tˆr1
+ˆo2 + tˆr2
+ˆo3 + tˆr3
+
+ (23)
+Here, t denotes the depth. By solving the ray equation
+23 together with the quadric surface equation 7 in the main
+text, we find two intersection points:
+t2[ sign(s1)
+s2
+1
+(ˆr1)2 + sign(s2)
+s2
+2
+(ˆr2)2]+
+t[ sign(s1)
+s2
+1
+2ˆo1ˆr1 + sign(s2)
+s2
+2
+2ˆo2ˆr2 − 1
+s3
+ˆr3]+
+[ sign(s1)
+s2
+1
+(ˆo1)2 + sign(s2)
+s2
+2
+(ˆo2)2 − 1
+s3
+ˆo3] = 0
+At2 + Bt + C = 0
+tn,f = −B ± sign(A) ·
+√
+B2 − 4AC
+2A
+(24)
+However, Equation 24 encounters numerical issues when
+|A| is very small, particularly during backpropagation, as a
+small denominator can cause floating-point overflow, result-
+ing in invalid values such as NaN or Inf. Upon examination,
+we observe that when A is especially small, it corresponds
+to cases where the quadric surface is nearly flat or when the
+ray is almost perpendicular to the s1 × s2 plane. In such
+2
+
+===== PDF PAGE 14 =====
+
+cases, we can ignore the quadratic term, reducing Equation
+24 to Bt + C = 0 , or t = − C
+B . Geometrically, this so-
+lution represents the depth of the intersection between the
+ray and the tangent plane determined by the point where the
+perpendicular line from the camera center meets the quadric
+surface, as indicated by the thick blue line n in Fig 14.
+Let M = s1 × s2 be the horizontal plane in the Gaussian
+local coordinate system. Let po = [ˆo1, ˆo2, s3( ˆo2
+1
+s2
+1
++ ˆo2
+2
+s2
+2
+)]T
+represent the intersection of the perpendicular line from the
+camera center to M and the quadric surface. The normal
+of the tangent plane N at the intersection point can be ex-
+pressed as:
+ˆ n(po) = [ 2sign(s1)ˆo1
+s2
+1
+, 2sign(s2)ˆo2
+s2
+2
+, − 1
+s3
+]T
+The projection of (po − ˆo) onto the normal direction n is:
+m = ˆn(po) · (po − ˆ o)
+||ˆn(po)||
+As indicated by the thick red line segment in the Fig 14. On
+the other hand, the cosine of the angle between the normal
+vector and the viewing direction can be expressed as:
+cosθ = ˆ r· ˆ n(po)
+||ˆ r|| · ||ˆ n(po)||
+Noting that ||ˆr|| = 1, the length of the line from the camera
+center along the viewing direction to the intersection with
+the tangent plane is given by:
+n = m
+cos θ = ˆn(po) · (po − ˆ o)
+ˆ r· ˆ n(po) = − C
+B
+It is evident that when the surface is nearly flat or the view-
+ing direction is almost perpendicular to the horizontal plane,
+the approximate solution nearly coincides with the exact so-
+lution. Therefore, for cases where |A| < 1e − 6, we approx-
+imate the solution using the method described above.
+Derivation of Geodesic Arc Length
+For the geodesic arc length formula:
+l(a, ρ0) =
+Z p
+1 + (2at)2dt (25)
+Let u = 2at, x= arctan(u), then Equation 25 becomes:
+l(a, ρ0) =
+Z √
+1 + u2
+2a du
+= 1
+2a
+Z q
+1 + tan2(x)d tan(x)
+= 1
+2a
+Z
+sec3(x)dx
+(26)
+Equation 26 can be solved using integration by parts:
+Z
+sec3(x)dx = tan(x) sec(x) −
+Z
+sec3(x)dx
++
+Z
+sec(x)dx
+Using
+R
+sec(x)dx = ln | sec(x) + tan(x)| + C, we have:
+Z
+sec3(x)dx = tan(x) sec(x) + ln| sec(x) + tan(x)|
+2
+= (u
+p
+1 + u2 + ln(u +
+p
+1 + u2))/2
+⇒ l(a, ρ0) = u
+√
+1 + u2 + ln(u +
+√
+1 + u2)
+4a
+Details of Curvature
+Here, we compute the Gaussian curvature analytically
+using a standard differential geometry approach [37]. Given
+the intersection point ˆp0 = [ˆx0, ˆy0, ˆz0]T , we simplify Equa-
+tion 7 as ˆz = λ1 ˆx2 +λ2 ˆy2. The partial derivatives at ˆp0 are:
+xu = (1, 0, 2λ1 ˆx0), x v = (0, 1, 2λ2 ˆy0)
+The first fundamental form is:
+E =< xu, xu > = 1 + 4λ2
+1 ˆx2
+0
+F =< xu, xv > = 4λ1λ2 ˆx0 ˆy0
+G =< xv, xv > = 1 + 4λ2
+2 ˆy2
+0
+The second fundamental form is:
+n = xu × xv
+||xu × xv|| = (−2λ1 ˆx0, −2λ2 ˆy0, 1)p
+1 + 4λ2
+1 ˆx2
+0 + 4λ2
+2 ˆy2
+0
+xuu = (0, 0, 2λ1), xuv = (0, 0, 0), xvv = (0, 0, 2λ2)
+L =< n, xuu >= 2λ1p
+1 + 4λ2
+1 ˆx2
+0 + 4λ2
+2 ˆy2
+0
+M =< n, xuv >= 0
+N =< n, xvv >= 2λ2p
+1 + 4λ2
+1 ˆx2
+0 + 4λ2
+2 ˆy2
+0
+Finally, the Gaussian curvature can be computed as:
+K = LN − M 2
+EG − F 2 =
+4λ1λ2
+1+4λ2
+1 ˆx2
+0+4λ2
+2 ˆy2
+0
+1 + 4λ2
+1 ˆx2
+0 + 4λ2
+2 ˆy2
+0
+Addtional Results. In this section, we present addi-
+tional qualitative results of QGS in both indoor and outdoor
+scenarios. Figure 15 presents a comparison of QGS with
+2DGS [16], GOF [50], and PGSR [5] on the DTU dataset,
+illustrating that QGS captures more geometric details. QGS
+also achieves accurate reconstructions in indoor and out-
+door scenes, as shown in Fig 16 with results from the TNT
+and Mip-NeRF 360 datasets. Rendering results for all three
+datasets are shown in Fig 17. Finally, we qualitatively tested
+our method on an urban scene captured from aerial view. As
+shown in Fig 18, QGS captures more building details than
+2DGS [16] in aerial views.
+3
+
+===== PDF PAGE 15 =====
+
+scan37
+scan55
+scan63
+scan69
+scan110
+Reference Image
+ 2DGS [16]
+ GOF [50]
+ PGSR [5]
+ Ours
+Figure 15. Qualitative geometric reconstruction comparisons on the DTU dataset [19]. Our method achieves reconstructions of higher
+quality and greater detail.
+Figure 16. Qualitative geometry results for the Tanks and Temples dataset [22] and Mip-NeRF 360 dataset [2].
+4
+
+===== PDF PAGE 16 =====
+
+Figure 17. Qualitative appearance results for the DTU, TNT and Mip-NeRF 360 dataset.
+Figure 18. Qualitative geometry result for the urban scene captured from aerial view, involving over 1,000 images. In the subfigure, the
+left shows the results of 2DGS [16], while the right shows the results of QGS.
+5

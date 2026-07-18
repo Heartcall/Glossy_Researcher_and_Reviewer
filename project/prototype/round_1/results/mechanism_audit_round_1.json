@@ -1,0 +1,128 @@
+{
+  "scope": "mechanism_and_implementation_check_only_not_a_3d_reconstruction_experiment",
+  "runtime": "bundled CPython with NumPy 2.3.5",
+  "sphere_residual": {
+    "dimension_per_edge": 2,
+    "near_solution_angle_rad": 1e-05,
+    "near_solution_residual": [1e-05, 0.0],
+    "residual_norm_over_angle": 1.0,
+    "old_scalar_residual_over_angle_squared": 0.5000000413701854,
+    "max_abs_analytic_vs_forward_mode": 2.220446049250313e-16,
+    "max_abs_analytic_vs_finite_difference": 1.1349937656390807e-10,
+    "antipode_policy": "reject_edge"
+  },
+  "cycle_detector": {
+    "candidate_source": "frozen raw-image descriptors only",
+    "refresh_period_example": 5,
+    "favourable": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "accepted_coverage": 1.0,
+      "ece": 0.0,
+      "brier": 0.0
+    },
+    "cross_object_or_self_consistent_wrong_appearance": {
+      "precision": 0.3333333333333333,
+      "recall": 0.3333333333333333,
+      "accepted_coverage": 1.0,
+      "ece": 0.6666666666666667,
+      "brier": 0.6666666666666666
+    },
+    "constant_or_repeated_descriptor_cycle_count": 0
+  },
+  "gradient_routing": {
+    "old_full_photo_to_geometry": 5.0,
+    "corrected_full_photo_to_geometry": 0.0,
+    "finite_difference_full_photo_to_geometry": 0.0,
+    "finite_difference_low_photo_to_geometry": 0.49999999999356115,
+    "finite_difference_full_photo_to_material": 0.5000000000143778
+  },
+  "monge_patch": {
+    "number_of_observations": 8,
+    "complete_graph_edge_count": 28,
+    "local_parameter_dimension": 6,
+    "residual_dimension": 16,
+    "jacobian_shape": [16, 6],
+    "gauge_projector_rank": 14,
+    "correct_solution_residual_norm": 7.23924424283636e-16,
+    "raw_spectrum": {
+      "eigenvalues": [
+        2.4388984706816207e-05,
+        0.004943433663681269,
+        0.014563328522990495,
+        2.8602757189014687,
+        2.9920909575989367,
+        5.858138486871295
+      ],
+      "rank": 6,
+      "nullity": 0,
+      "condition": 240196.07856960394
+    },
+    "column_equilibrated_spectrum": {
+      "parameter_scale": [
+        4.785916828649076,
+        5.838339576154308,
+        5.189405341673025,
+        0.5825106701699923,
+        0.41465731984568943,
+        0.5916366450637698
+      ],
+      "eigenvalues": [
+        0.0002839501937051576,
+        0.07447005571477529,
+        0.2968684051556105,
+        1.4346597938974928,
+        1.6497463525652898,
+        2.543971442473127
+      ],
+      "rank": 6,
+      "nullity": 0,
+      "condition": 8959.217140435143,
+      "gate": "pass"
+    },
+    "near_solution": {
+      "residual_norm": 0.010463053791516413,
+      "rank": 6,
+      "minimum_positive_eigenvalue": 0.0002920228259527215,
+      "condition": 8672.829311234384
+    },
+    "plane": {
+      "rank": 6,
+      "minimum_positive_eigenvalue": 3.950234583783458e-06,
+      "condition": 484843.0623232065,
+      "gate": "below_minimum_information",
+      "fallback": "skip_rtc_keep_surface_terms"
+    },
+    "single_baseline": {
+      "rank": 2,
+      "nullity": 4,
+      "positive_eigenvalues": [2.7245061052203177, 3.275493894779682],
+      "gate": "rank_deficient",
+      "fallback": "skip_rtc_keep_surface_terms",
+      "nullspace_basis": [
+        [0.05564197150981007, 0.7484562882460628, 0.30730957332437636, 0.22113807695510965, 0.283110179354784, 0.4617624486691361],
+        [0.05489254860888652, 0.1612985445748314, -0.7259670433778211, -0.3096814818060193, -0.2660894626868798, 0.5265313069780019],
+        [-0.03608292884372851, -0.08105212570669834, 0.040805574048766266, -0.7092583688006576, 0.6978546523981255, 0.020369847902142284],
+        [0.825422918261186, 0.24096383899272267, -0.2536520276657055, 0.035853434438721285, 0.13421610429235759, -0.42068355298927973]
+      ]
+    },
+    "normal_only_absorption": {
+      "rtc_residual_norm": 1.6614899809456935e-16,
+      "position_rmse": 0.12568311622340128
+    },
+    "diagonal_reparameterization_max_eigenvalue_delta_after_consistent_equilibration": 6.661338147750939e-16,
+    "timing_ms_400_runs": {
+      "jacobian_mean": 5.167458991636522,
+      "jacobian_p95": 9.445234970189631,
+      "spectrum_mean": 0.08853675157297403,
+      "spectrum_p95": 0.18235488096252078
+    },
+    "working_set_bytes_for_residual_J_projector_H": 3232,
+    "complexity": {
+      "finite_difference_jacobian": "O((2d+1)N)",
+      "current_dense_gauge_projector": "O(N^2)",
+      "symmetric_eigendecomposition": "O(d^3)"
+    },
+    "deterministic_failure_fallback": "skip_rtc_keep_surface_terms"
+  }
+}

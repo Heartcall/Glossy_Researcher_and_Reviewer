@@ -1,0 +1,1166 @@
+
+
+===== PDF PAGE 1 =====
+
+Volume Rendering of Neural Implicit Surfaces
+Lior Yariv1 Jiatao Gu2 Yoni Kasten1 Yaron Lipman1,2
+1Weizmann Institute of Science 2Facebook AI Research
+Abstract
+Neural volume rendering became increasingly popular recently due to its success
+in synthesizing novel views of a scene from a sparse set of input images. So far,
+the geometry learned by neural volume rendering techniques was modeled using
+a generic density function. Furthermore, the geometry itself was extracted using
+an arbitrary level set of the density function leading to a noisy, often low ﬁdelity
+reconstruction. The goal of this paper is to improve geometry representation and
+reconstruction in neural volume rendering. We achieve that by modeling the vol-
+ume density as a function of the geometry. This is in contrast to previous work
+modeling the geometry as a function of the volume density. In more detail, we
+deﬁne the volume density function as Laplace’s cumulative distribution function
+(CDF) applied to a signed distance function (SDF) representation. This simple
+density representation has three beneﬁts: (i) it provides a useful inductive bias
+to the geometry learned in the neural volume rendering process; (ii) it facilitates
+a bound on the opacity approximation error, leading to an accurate sampling of
+the viewing ray. Accurate sampling is important to provide a precise coupling of
+geometry and radiance; and (iii) it allows efﬁcient unsupervised disentanglement
+of shape and appearance in volume rendering. Applying this new density repre-
+sentation to challenging scene multiview datasets produced high quality geometry
+reconstructions, outperforming relevant baselines. Furthermore, switching shape
+and appearance between scenes is possible due to the disentanglement of the two.
+1 Introduction
+V olume rendering [22] is a set of techniques that renders volume density in radiance ﬁelds by the
+so called volume rendering integral. It has recently been shown that representing both the density
+and radiance ﬁelds as neural networks can lead to excellent prediction of novel views by learning
+only from a sparse set of input images. This neural volume rendering approach, presented in [25] and
+developed by its follow-ups [39, 3] approximates the integral as alpha-composition in a differentiable
+way, allowing to learn simultaneously both from input images. Although this coupling indeed leads
+to good generalization of novel viewing directions, the density part is not as successful in faithfully
+predicting the scene’s actual geometry, often producing noisy, low ﬁdelity geometry approximation.
+We propose V olSDF to devise a different model for the density in neural volume rendering, leading
+to better approximation of the scene’s geometry while maintaining the quality of view synthesis.
+The key idea is to represent the density as a function of the signed distance to the scene’s surface,
+see Figure 1. Such density function enjoys several beneﬁts. First, it guarantees the existence of a
+well-deﬁned surface that generates the density. This provides a useful inductive bias for disentangling
+density and radiance ﬁelds, which in turn provides a more accurate geometry approximation. Second,
+we show this density formulation allows bounding the approximation error of the opacity along rays.
+This bound is used to sample the viewing ray so to provide a faithful coupling of density and radiance
+ﬁeld in the volume rendering integral. E.g., without such a bound the computed radiance along a ray
+(pixel color) can potentially miss or extend surface parts leading to incorrect radiance approximation.
+35th Conference on Neural Information Processing Systems (NeurIPS 2021).
+arXiv:2106.12052v2  [cs.CV]  1 Dec 2021
+
+===== PDF PAGE 2 =====
+
+Figure 1: V olSDF: given a set of input images (left) we learn a volumetric density (center-left, sliced)
+deﬁned by a signed distance function (center-right, sliced) to produce a neural rendering (right). This
+deﬁnition of density facilitates high quality geometry reconstruction (gray surfaces, middle).
+A closely related line of research, often referred to as neural implicit surfaces [26, 43, 15], have been
+focusing on representing the scene’s geometry implicitly using a neural network, making the surface
+rendering process differentiable. The main drawback of these methods is their requirement of masks
+that separate objects from the background. Also, learning to render surfaces directly tends to grow
+extraneous parts due to optimization problems, which are avoided by volume rendering. In a sense,
+our work combines the best of both worlds: volume rendering with neural implicit surfaces.
+We demonstrate the efﬁcacy of V olSDF by reconstructing surfaces from the DTU [13] and Blended-
+MVS [42] datasets. V olSDF produces more accurate surface reconstructions compared to NeRF [25]
+and NeRF++ [45], and comparable reconstruction compared to IDR [43], while avoiding the use of
+object masks. Furthermore, we show disentanglement results with our method, i.e., switching the
+density and radiance ﬁelds of different scenes, which is shown to fail in NeRF-based models.
+2 Related work
+Neural Scene Representation & RenderingImplicit functions are traditionally adopted in modeling
+3D scenes [28, 12, 5]. Recent studies have been focusing on model implicit functions with multi-layer
+perceptron (MLP) due to its expressive representation power and low memory foot-print, including
+scene (geometry & appearance) representation [ 10, 24, 23, 27, 29, 34, 41, 32, 40] and free-view
+rendering [38, 19, 35, 30, 20, 25, 18, 45, 39, 3]. In particular, NeRF [ 25] has opened up a line of
+research (see [7] for an overview) combining neural implicit functions together with volume rendering
+to achieve photo-realistic rendering results. However, it is non-trivial to ﬁnd a proper threshold
+to extract surfaces from the predicted density, and the recovered geometry is far from satisfactory.
+Furthermore, sampling of points along a ray for rendering a pixel is done using an opacity function
+that is approximated from another network without any guarantee for correct approximation.
+Multi-view 3D Reconstruction Image-based 3D surface reconstruction (multi-view stereo) has been
+a longstanding problem in the past decades. Classical multi-view stereo approaches are generally
+either depth-based [2, 36, 9, 8] or voxel-based [6, 4, 37]. For instance, in COLMAP [36] (a typical
+depth-based method) image features are extracted and matched across different views to estimate
+depth. Then the predicted depth maps are fused to obtain dense point clouds. To obtain the surface, an
+additional meshing step e.g. Poisson surface reconstruction [14] is applied. However, these methods
+with complex pipelines may accumulate errors at each stage and usually result in incomplete 3D
+models, especially for non-Lambertian surfaces as they can not handle view dependent colors. On the
+contrary, although it produces complete models by directly modeling objects in a volume, voxel-based
+approaches are limited to low resolution due to high memory consumption. Recently, neural-based
+approaches such as DVR [26], IDR [43], NLR [15] have also been proposed to reconstruct scene
+geometry from multi-view images. However, these methods require accurate object masks and
+appropriate weight initialization due to the difﬁculty of propagating gradients.
+Independently from and concurrently with our work here, [31] also use implicit surface representation
+incorporated into volume rendering. In particular, they replace the local transparency function with an
+occupancy network [23]. This allows adding surface smoothing term to the loss, improving the quality
+of the resulting surfaces. Differently from their approach, we use signed distance representation,
+regularized with an Eikonal loss [43, 11] without any explicit smoothing term. Furthermore, we show
+that the choice of using signed distance allows bounding the opacity approximation error, facilitating
+the approximation of the volume rendering integral for the suggested family of densities.
+2
+
+===== PDF PAGE 3 =====
+
+3 Method
+In this section we introduce a novel parameterization for volume density, deﬁned as transformed
+signed distance function. Then we show how this deﬁnition facilitates the volume rendering process.
+In particular, we derive a bound of the error in the opacity approximation and consequently devise a
+sampling procedure for approximating the volume rendering integral.
+3.1 Density as transformed SDF
+Let the set Ω⊂ R3 represent the space occupied by some object in R3, andM =∂Ω its boundary
+surface. We denote by 1Ω the Ω indicator function, and bydΩ the Signed Distance Function (SDF)
+to its boundaryM,
+1Ω(x) =
+{1 if x∈ Ω
+0 if x /∈ Ω, and dΩ(x) = (−1)1Ω(x) min
+y∈M
+∥x− y∥, (1)
+where∥·∥ is the standard Euclidean 2-norm. In neural volume rendering the volume densityσ :
+R3→ R+ is a scalar volumetric function, whereσ(x) is the rate that light is occluded at point x;σ
+is called density since it is proportional to the particle count per unit volume at x [22]. In previous
+neural volumetric rendering approaches [25, 18, 45], the density function,σ, was modeled with a
+general-purpose Multi-Layer Perceptron (MLP). In this work we suggest to model the density using a
+certain transformation of a learnable Signed Distance Function (SDF)dΩ, namely
+σ(x) =αΨβ (−dΩ(x)), (2)
+whereα,β >0 are learnable parameters, and Ψβ is the Cumulative Distribution Function (CDF) of
+the Laplace distribution with zero mean andβ scale (i.e., mean absolute deviation, which is intuitively
+theL1 version of the standard deviation),
+Ψβ(s) =
+
+
+
+1
+2 exp
+(
+s
+β
+)
+ifs≤ 0
+1− 1
+2 exp
+(
+−s
+β
+)
+ifs> 0
+(3)
+Figure 1 (center left and right) depicts an example of such a density and SDF. As can be readily
+checked from this deﬁnition, as β approach zero, the density σ converges to a scaled indicator
+function of Ω, that isσ→α1Ω for all points x∈ Ω\M .
+Intuitively, the density σ models a homogeneous object with a constant density α that smoothly
+decreases near the object’s boundary, where the smoothing amount is controlled byβ. The beneﬁt
+in deﬁning the density as in equation 2 is two-fold: First, it provides a useful inductive bias for
+the surface geometryM, and provides a principled way to reconstruct the surface, i.e., as the zero
+level-set of dΩ. This is in contrast to previous work where the reconstruction was chosen as an
+arbitrary level set of the learned density. Second, the particular form of the density as deﬁned in
+equation 2 facilitates a bound on the error of the opacity (or, equivalently the transparency) of the
+rendered volume, a crucial component in the volumetric rendering pipeline. In contrast, such a bound
+will be hard to devise for a generic MLP densities.
+3.2 Volume rendering of σ
+In this section we review the volume rendering integral and the numerical integration commonly used
+to approximate it, requiring a setS of sample points per ray. In the following section (Section 3.3),
+we explore the properties of the density σ and derive a bound on the opacity approximation error
+along viewing rays. Finally, in Section 3.4 we derive an algorithm for producing a sampleS to be
+used in the volume rendering numerical integration.
+In volume rendering we consider a ray x emanating from a camera position c∈ R3 in direction
+v∈ R3,∥v∥ = 1, deﬁned by x(t) = c +tv,t≥ 0. In essence, volume rendering is all about
+approximating the integrated (i.e., summed) light radiance along this ray reaching the camera.
+There are two important quantities that participate in this computation: the volume’sopacityO, or
+equivalently, its transperancyT , and the radiance ﬁeldL.
+The transparency function of the volume along a ray x, denotedT , indicates, for each t≥ 0, the
+probability a light particle succeeds traversing the segment [c, x(t)] without bouncing off,
+T (t) = exp
+(
+−
+∫ t
+0
+σ(x(s))ds
+)
+, (4)
+3
+
+===== PDF PAGE 4 =====
+
+NeRF
+VolSDF
+Figure 2: Qualitative comparison to
+NeRF. V olSDF shows less artifacts.
+and the opacityO is the complement probability,
+O(t) = 1−T (t). (5)
+Note that O is a monotonic increasing function where
+O(0) = 0, and assuming that every ray is eventually oc-
+cludedO(∞) = 1. In that sense we can think of O as a
+CDF, and
+τ(t) = dO
+dt (t) =σ(x(t))T (t) (6)
+is its Probability Density Function (PDF). The volume
+rendering equation is the expected light along the ray,
+I(c, v) =
+∫ ∞
+0
+L(x(t), n(t), v)τ(t)dt, (7)
+whereL(x, n, v) is the radiance ﬁeld, namely the amount
+of light emanating from point x in direction v; in our
+formulation we also allowL to depend on the level-set’s
+normal, i.e., n(t) = ∇xdΩ(x(t)). Adding this depen-
+dency is motivated by the fact that BRDFs of common
+materials are often encoded with respect to the surface
+normal, facilitating disentanglement as done in surface
+rendering [43]. We will get back to disentanglement in the experiments section. The integral in
+equation 7 is approximated using a numerical quadrature, namely the rectangle rule, at some discrete
+samplesS ={si}m
+i=1, 0 =s1 <s 2 <...<s m =M, whereM is some large constant:
+I(c, v)≈ ˆIS(c, v) =
+m−1∑
+i=1
+ˆτiLi, (8)
+where we use the subscript S in ˆIS to highlight the dependence of the approximation on the
+sample set S, ˆτi ≈ τ(si)∆s is the approximated PDF multiplied by the interval length, and
+Li = L(x(si), n(si), v) is the sampled radiance ﬁeld. We provide full derivation and detail of
+ˆτi in the supplementary.
+Sampling. Since the PDFτ is typically extremely concentrated near the object’s boundary (see e.g.,
+Figure 3, right) the choice of the sample pointsS has a crucial effect on the approximation quality
+of equation 8. One solution is to use an adaptive sample, e.g., S computed with the inverse CDF,
+i.e.,O−1. However,O depends on the density modelσ and is not given explicitly. In [25] a second,
+coarse network was trained speciﬁcally for the approximation of the opacity O, and was used for
+inverse sampling. However, the second network’s density does not necessarily faithfully represents
+the ﬁrst network’s density, for which we wish to compute the volume integral. Furthermore, as we
+show later, one level of sampling could be insufﬁcient to produce an accurate sample S. Using a
+naive or crude approximation ofO would lead to a sub-optimal sample setS that misses, or over
+extends non-negligibleτ values. Consequently, incorrect radiance approximations can occur (i.e.,
+pixel color), potentially harming the learned density-radiance ﬁeld decomposition. Our solution
+works with a single densityσ, and the samplingS is computed by a sampling algorithm based on
+an error bound for the opacity approximation. Figure 2 compares the NeRF and V olSDF renderings
+for the same scene. Note the salt and pepper artifacts in the NeRF rendering caused by the random
+samples; using ﬁxed (uniformly spaced) sampling in NeRF leads to a different type of artifacts shown
+in the supplementary.
+3.3 Bound on the opacity approximation error
+In this section we develop a bound on the opacity approximation error using the rectangle rule. For a
+set of samplesT ={ti}n
+i=1, 0 =t1 <t 2 <··· <t n =M, we letδi =ti+1−ti, andσi =σ(x(ti)).
+Given somet∈ (0,M ], assumet∈ [tk,tk+1], and apply the rectangle rule (i.e., left Riemann sum)
+to get the approximation:
+∫ t
+0
+σ(x(s))ds = ˆR(t) +E(t), where ˆR(t) =
+k−1∑
+i=1
+δiσi + (t−tk)σk (9)
+4
+
+===== PDF PAGE 5 =====
+
+is the rectangle rule approximation, and E(t) denotes the error in this approximation. The corre-
+sponding approximation of the opacity function (equation 5) is
+ˆO(t) = 1− exp
+(
+−ˆR(t)
+)
+. (10)
+Our goal in this section is to derive a uniform bound over [0,M ] to the approximation ˆO≈O. The
+key is the following bound on the derivative1 of the densityσ inside an interval along the ray x(t):
+Theorem 1. The derivative of the densityσ within a segment [ti,ti+1] satisﬁes⏐⏐⏐⏐
+d
+dsσ(x(s))
+⏐⏐⏐⏐≤ α
+2β exp
+(
+−d⋆
+i
+β
+)
+, whered⋆
+i = min
+s∈[ti,ti+1]
+y/∈Bi∪Bi+1
+∥x(s)− y∥, (11)
+andBi ={x|∥ x− x(ti)∥<|di|},di =dΩ(x(ti)).
+|di| |di+1|
+d⋆
+i
+x(ti) x(ti+1)
+Bi+1Bi
+The proof of this theorem, which is provided in the supplementary,
+makes a principled use of the signed distance function’s unique prop-
+erties; the explicit formula ford∗
+i is a bit cumbersome and therefore
+is deferred to the supplementary as-well. The inset depicts the bound-
+ary of the open balls unionBi∪Bi+1, the interval [x(ti), x(ti+1)]
+and the bound is deﬁned in terms of the minimal distance between
+these two sets, i.e.,d∗
+i .
+The beneﬁt in Theorem 1 is that it allows to bound the density’s derivative in each interval[ti,ti−1]
+based only on the unsigned distance at the interval’s end points,|di|,|di+1|, and the density parameters
+α,β . This bound can be used to derive an error bound for the rectangle rule’s approximation of the
+opacity,
+|E(t)|≤ ˆE(t) = α
+4β
+(k−1∑
+i=1
+δ2
+ie−
+d⋆
+i
+β + (t−tk)2e−
+d⋆
+k
+β
+)
+. (12)
+Details are in the supplementary. Equation 12 leads to the following opacity error bound, also proved
+in the supplementary:
+Theorem 2. Fort∈ [0,M ], the error of the approximated opacity ˆO can be bounded as follows:⏐⏐⏐O(t)− ˆO(t)
+⏐⏐⏐≤ exp
+(
+−ˆR(t)
+)(
+exp
+(
+ˆE(t)
+)
+− 1
+)
+(13)
+Finally, we can bound the opacity error fort∈ [tk,tk+1] by noting that ˆE(t), and consequently also
+exp(ˆE(t)) are monotonically increasing int, while exp(−ˆR(t)) is monotonically decreasing int,
+and therefore
+max
+t∈[tk,tk+1]
+⏐⏐⏐O(t)− ˆO(t)
+⏐⏐⏐≤ exp
+(
+−ˆR(tk)
+)(
+exp(ˆE(tk+1))− 1
+)
+. (14)
+Taking the maximum over all intervals furnishes a boundBT,β as a function ofT andβ,
+max
+t∈[0,M]
+⏐⏐⏐O(t)− ˆO(t)
+⏐⏐⏐≤BT,β = max
+k∈[n−1]
+{
+exp
+(
+−ˆR(tk)
+)(
+exp(ˆE(tk+1))− 1
+)}
+, (15)
+where by conventionˆR(t0) = 0, and [ℓ] ={1, 2,...,ℓ }. See Figure 3, where this bound is visualized
+in faint-red.
+To conclude this section we derive two useful properties, proved in the supplementary. The ﬁrst, is
+that sufﬁciently dense sampling is guaranteed to reduce the error boundBT,ϵ:
+Lemma 1. Fixβ >0. For anyϵ> 0 a sufﬁcient dense samplingT will provideBT,β <ϵ .
+Second, with a ﬁxed number of samples we can setβ such that the error bound is belowϵ:
+Lemma 2. Fixn> 0. For anyϵ> 0 a sufﬁciently largeβ that satisﬁes
+β≥ αM 2
+4(n− 1) log(1 +ϵ) (16)
+will provideBT,β≤ϵ.
+1AsdΩ is not differentiable everywhere the bound is on the Lipschitz constant ofσ, see supplementary.
+5
+
+===== PDF PAGE 6 =====
+
+Opacity
+Error
+iteration 1 iteration 2 iteration 5 iteration 1 iteration 2 iteration 5
+Figure 3: Qualitative evaluation of Algorithm 1 after 1, 2 and 5 iterations. Left-bottom: per-pixel β+
+heatmap; Left-top: rendering of areas marked with black squares. Right-top: for a single ray indicated
+by white pixel we show the approximated (orange), true opacity (blue), the SDF (black), andˆO−1
+sample example (yellow dots). Right-bottom: for the same ray we now show the true opacity error
+(red), and error bound (faint red). After 5 iterations most of the rays converged, as can be inspected
+by the blue colors in the heatmap, providing a guaranteedϵ approximation to the opacity, resulting in
+a crisp and more accurate rendering (center-left, top).
+3.4 Sampling algorithm
+In this section we develop an algorithm for computing the samplingS to be used in equation 8. This
+is done by ﬁrst utilizing the bound in equation 15 to ﬁnd samples T so that ˆO (via equation 10)
+provides anϵ approximation to the true opacityO, whereϵ is a hyper-parameter, that isBT,β <ϵ .
+Second, we perform inverse CDF sampling with ˆO, as described in Section 3.2.
+Note that from Lemma 1 it follows that we can simply choose large enoughn to ensureBT,β <ϵ .
+However, this would lead to prohibitively large number of samples. Instead, we suggest a simple
+algorithm to reduce the number of required samples in practice and allows working with a limited
+budget of sample points. In a nutshell, we start with a uniform samplingT =T0, and use Lemma
+2 to initially set a β+ > βthat satisﬁes BT,β+≤ ϵ. Then, we repeatedly upsample T to reduce
+β+ while maintainingBT,β+≤ϵ. Even though this simple strategy is not guaranteed to converge,
+we ﬁnd thatβ+ usually converges toβ (typically 85%, see also Figure 3), and even in cases it does
+not, the algorithm providesβ+ for which the opacity approximation still maintains anϵ error. The
+algorithm is presented below (Algorithm 1).
+We initializeT (Line 1 in Algorithm 1) with uniform samplingT0 ={ti}n
+i=1, wheretk = (k−1) M
+n−1,
+k∈ [n] (we usen = 128 in our implementation). Given this sampling we next pickβ+ >β according
+to Lemma 2 so that the error bound satisﬁes the requiredϵ bound (Line 2 in Algorithm 1).
+Algorithm 1: Sampling algorithm.
+Input: error thresholdϵ> 0;β
+1 InitializeT =T0
+2 Initializeβ+ such thatBT,β+≤ϵ
+3 whileBT,β >ϵ and not max_iter do
+4 upsampleT
+5 ifBT,β+ <ϵ then
+6 Findβ⋆∈ (β,β +) so that
+BT,β⋆ =ϵ
+7 Updateβ+←β⋆
+8 end
+9 end
+10 Estimate ˆO usingT andβ+
+11 S← get freshm samples using ˆO−1
+12 returnS
+In order to reduceβ+ while keepBT,β+≤ϵ,n sam-
+ples are added toT (Line 4 in Algorithm 1), where
+the number of points sampled from each interval is
+proportional to its current error bound, equation 14.
+AssumingT was sufﬁciently upsampled and satisfy
+BT,β+ < ϵ, we decrease β+ towardsβ. Since the
+algorithm did not stop we have thatBT,β >ϵ . There-
+fore the Mean Value Theorem implies the existence
+of β⋆∈ (β,β +) such that BT,β⋆ = ϵ. We use the
+bisection method (with maximum of 10 iterations) to
+efﬁciently search for β⋆ and update β+ accordingly
+(Lines 6 and 7 in Algorithm 1). The algorithm runs
+iteratively untilBT,β≤ϵ or a maximal number of 5
+iterations is reached. Either way, we use the ﬁnal T
+andβ+ (guaranteed to provideBT,β+≤ϵ) to estimate
+the current opacity ˆO, Line 10 in Algorithm 1). Fi-
+nally we return a fresh set ofm = 64 samples ˆO using
+inverse transform sampling (Line 11 in Algorithm 1).
+Figure 3 shows qualitative illustration of Algorithm 1,
+forβ = 0.001 andϵ = 0.1 (typical values).
+6
+
+===== PDF PAGE 7 =====
+
+Figure 4: Qualitative results for reconstructed geometries of objects from the DTU dataset.
+3.5 Training
+Our system consists of two Multi-Layer Perceptrons (MLP): (i) fϕ approximating the SDF of
+the learned geometry, as well as global geometry feature z of dimension 256, i.e., fϕ(x) =
+(d(x), z(x))∈ R1+256, where ϕ denotes its learnable parameters; (ii) Lψ(x, n, v, z)∈ R3 rep-
+resenting the scene’s radiance ﬁeld with learnable parameters ψ. In addition we have two scalar
+learnable parametersα,β ∈ R. In fact, in our implementation we make the choice α =β−1. We
+denote byθ∈ Rp the collection of all learnable parameters of the model,θ = (ϕ,ψ,β ). To facilitate
+the learning of high frequency details of the geometry and radiance ﬁeld, we exploit positional
+encoding [25] for the position x and view direction v in the geometry and radiance ﬁeld. The
+inﬂuence of different positional encoding choices are presented in the supplementary.
+Our data consists of a collection of images with camera parameters. From this data we extract pixel
+level data: for each pixelp we have a triplet (Ip, cp, vp), whereIp∈ R3 is its intensity (RGB color),
+cp∈ R3 is its camera location, and vp∈ R3 is the viewing direction (camera to pixel). Our training
+loss consists of two terms:
+L(θ) =LRGB(θ) +λLSDF(ϕ), where (17)
+LRGB(θ) = Ep
+Ip− ˆIS(cp, vp)
+
+1
+, andLSDF(ϕ) = Ez (∥∇d(z)∥− 1)2, (18)
+whereLRGB is the color loss;∥·∥1 denotes the 1-norm,S is computed with Algorithm 1, and ˆIS is the
+numerical approximation to the volume rendering integral in equation 8; here we also incorporate the
+global feature in the radiance ﬁeld, i.e., Li =Lψ(x(si), n(si), vp, z(x(si))).LSDF is the Eikonal
+loss encouragingd to approximate a signed distance function [11]; the samples z are taken to combine
+a single random uniform space point and a single point fromS for each pixelp. We train with batches
+of size 1024 pixels p. λ is a hyper-parameter set to 0.1 throughout the the experiments. Further
+implementation details are provided in the supplementary.
+4 Experiments
+We evaluate our method on the challenging task of multiview 3D surface reconstruction. We use two
+datasets: DTU [13] and BlendedMVS [42], both containing real objects with different materials that
+are captured from multiple views. In Section 4.1 we show qualitative and quantitative 3D surface
+reconstruction results of V olSDF, comparing favorably to relevant baselines. In Section 4.2 we
+demonstrate that, in contrast to NeRF [25], our model is able to successfully disentangle the geometry
+and appearance of the captured objects.
+7
+
+===== PDF PAGE 8 =====
+
+Scan 24 37 40 55 63 65 69 83 97 105 106 110 114 118 122 Mean
+Chamfer Distance
+IDR 1.63 1 .87 0 .63 0 .48 1 .04 0 .79 0 .77 1 .33 1 .16 0 .76 0 .67 0 .90 0 .42 0 .51 0 .53 0 .90
+colmap7 0.45 0 .91 0 .37 0 .37 0 .90 1 .00 0 .54 1 .22 1 .08 0 .64 0 .48 0 .59 0 .32 0 .45 0 .43 0 .65
+colmap0 0.81 2.05 0.73 1.22 1 .79 1 .58 1 .02 3 .05 1 .40 2 .05 1 .00 1 .32 0 .49 0 .78 1 .17 1 .36
+NeRF 1.92 1 .73 1 .92 0 .80 3 .41 1 .39 1 .51 5 .44 2 .04 1 .10 1 .01 2 .88 0 .91 1 .00 0 .79 1 .89
+VolSDF 1.14 1.26 0.81 0.49 1.25 0.70 0.72 1.29 1.18 0.70 0.66 1.08 0.42 0.61 0.55 0.86
+PSNR
+NeRF 26.24 25.74 26.79 27.57 31.96 31.50 29.58 32.78 28.35 32.08 33.49 31.54 31.0 35.59 35.51 30.65
+VolSDF 26.28 25.61 26.55 26.76 31.57 31.5 29.38 33.23 28.03 32.13 33.16 31.49 30.33 34.9 34.75 30.38
+Table 1: Quantitative results for the DTU dataset.
+Figure 5: Qualitative results sampled from the BlendedMVS dataset. For each scan we present a
+visualization of a rendered image and the reconstructed 3D geometry.
+4.1 Multi-view 3D reconstruction
+DTU The DTU [13] dataset contains multi-view image ( 49 or 64) of different objects with ﬁxed
+camera and lighting parameters. We evaluate our method on the 15 scans that were selected by [43].
+We compare our surface accuracy using the Chamferl1 loss (measured in mm) to COLMAP0 (which
+is watertight reconstruction; COLMAP 7 is not watertight and provided only for reference) [ 36],
+NeRF [25] and IDR [43], where for fair comparison with IDR we only evaluate the reconstruction
+inside the visual hull of the objects (deﬁned by the segmentation masks of [43]). We further evaluate
+the PSNR of our rendering compared to [25]. Quantitative results are presented in Table 1. It can be
+observed that our method is on par with IDR (that uses object masks for all images) and outperforms
+NeRF and COLMAP in terms of reconstruction accuracy. Our rendering quality is comparable to
+NeRF’s.
+BlendedMVS The BlendedMVS dataset [ 42] contains a large collection of 113 scenes captured
+from multiple views. It supplies high quality ground truth 3D models for evaluation, various camera
+conﬁgurations, and a variety of indoor/outdoor real environments. We selected 9 different scenes
+and used our method to reconstruct the surface of each object. In contrast to the DTU dataset,
+BlendedMVS scenes have complex backgrounds. Therefore we use NeRF++ [45] as a baseline for
+this dataset. In Table 2 we present our results compared to NeRF++. Qualitative comparisons are
+presented in Fig. 5; since the units are unknown in this case we present relative improvement of
+Figure 6: IDR extraneous parts.
+Chamfer distance (in %) compared to NeRF. Also in this case, we
+improve NeRF reconstructions considerably, while being on-par in
+terms of the rendering quality (PSNR).
+Comparison to [43] IDR [43] is the state of the art 3D surface
+reconstruction method using implicit representation. However, it
+suffers from two drawbacks: ﬁrst, it requires object masks for
+training, which is a strong supervision signal. Second, since it sets
+the pixel color based only on the single point of intersection of the
+corresponding viewing ray, it is more pruned to local minima that
+sometimes appear in the form of extraneous surface parts. Figure 6 compares the same scene trained
+8
+
+===== PDF PAGE 9 =====
+
+Scene Doll Egg Head Angel Bull Robot Dog Bread Camera Mean
+Chamferl1 Our Improvement (%) 54.0 91 .2 24 .3 75 .1 60 .7 27 .2 47 .7 34 .6 51 .8 51 .8
+PSNR NeRF++ 26.95 27.34 27.23 30.06 26.65 26.73 27.90 31.68 23 .44 27 .55
+VolSDF 25.49 27.18 26.36 29.79 26.01 26.03 28.65 31.24 22 .97 27 .08
+Table 2: Quantitative results for the BlendedMVS dataset.
+with IDR with the addition of ground truth masks, and V olSDF trained without masks. Note that
+IDR introduces some extraneous surface parts (e.g., in marked red), while V olSDF provides a more
+faithful result in this case.
+4.2 Disentanglement of geometry and appearance
+We have tested the disentanglement of scenes to geometry (density) and appearance (radiance ﬁeld)
+by switching the radiance ﬁelds of two trained scenes. For V olSDF we switched Lψ. For NeRF
+[25] we note that the radiance ﬁeld is computed as Lψ(z, v), whereLψ is a fully connected network
+with one hidden layer (of width 128 and ReLU activation) and z is a feature vector. We tested two
+versions of NeRF disentanglement: First, by switching the original radiance ﬁelds Lψ of trained
+NeRF networks. Second, by switching the radiance ﬁelds of trained NeRF models with an identical
+radiance ﬁeld model to ours, namelyLψ(x, n, v, z). As shown in Figure 7 both versions of NeRF
+fail to produce a correct disentanglement in these scenes, while V olSDF successfully switches the
+materials of the two objects. We attribute this to the speciﬁc inductive bias injected with the use of
+the density in equation 2.
+NeRF NeRF with normal VolSDF
+Figure 7: Geometry and radiance disentanglement is physically plausible with V olSDF.
+5 Conclusions
+We introduce V olSDF, a volume rendering framework for implicit neural surfaces. We represent
+the volume density as a transformed version of the signed distance function to the learned surface
+geometry. This seemingly simple deﬁnition provides a useful inductive bias, allowing disentanglement
+of geometry (i.e., density) and radiance ﬁeld, and improves the geometry approximation over previous
+neural volume rendering techniques. Furthermore, it allows to bound the opacity approximation error
+leading to high ﬁdelity sampling of the volume rendering integral.
+Some limitations of our method present interesting future research opportunities. First, although
+working well in practice, we do not have a proof of correctness for the sampling algorithm. We
+believe providing such a proof, or ﬁnding a version of this algorithm that has a proof would be a useful
+contribution. In general, we believe working with bounds in volume rendering could improve learning
+and disentanglement and push the ﬁeld forward. Second, representing non-watertight manifolds
+and/or manifolds with boundaries, such as zero thickness surfaces, is not possible with an SDF.
+Generalizations such as multiple implicits and unsigned ﬁelds could be proven valuable. Third, our
+current formulation assumes homogeneous density; extending it to more general density models
+would allow representing a broader class of geometries. Fourth, now that high quality geometries can
+be learned in an unsupervised manner it will be interesting to learn dynamic geometries and shape
+spaces directly from collections of images. Lastly, although we don’t see immediate negative societal
+impact of our work, we do note that accurate geometry reconstruction from images can be used for
+malice purposes.
+9
+
+===== PDF PAGE 10 =====
+
+Acknowledgments
+LY is supported by the European Research Council (ERC Consolidator Grant, "LiftMatch" 771136),
+the Israel Science Foundation (Grant No. 1830/17), and Carolito Stiftung (W AIC). YK is supported
+by the U.S.- Israel Binational Science Foundation, grant number 2018680, Carolito Stiftung (W AIC),
+and by the Kahn foundation.
+References
+[1] M. Atzmon and Y . Lipman. Sal: Sign agnostic learning of shapes from raw data. arXiv preprint
+arXiv:1911.10414, 2019.
+[2] C. Barnes, E. Shechtman, A. Finkelstein, and D. B. Goldman. PatchMatch: A randomized correspondence
+algorithm for structural image editing. ACM Transactions on Graphics (Proc. SIGGRAPH), 28(3), Aug.
+2009.
+[3] M. Boss, R. Braun, V . Jampani, J. T. Barron, C. Liu, and H. P. Lensch. Nerd: Neural reﬂectance
+decomposition from image collections, 2020.
+[4] A. Broadhurst, T. Drummond, and R. Cipolla. A probabilistic framework for space carving. InProceedings
+Eighth IEEE International Conference on Computer Vision. ICCV 2001, volume 1, pages 388–393 vol.1,
+2001.
+[5] A. Dai, M. Nießner, M. Zollhöfer, S. Izadi, and C. Theobalt. Bundlefusion: Real-time globally consistent
+3d reconstruction using on-the-ﬂy surface reintegration. ACM Transactions on Graphics (ToG), 36(4):1,
+2017.
+[6] J. S. De Bonet and P. Viola. Poxels: Probabilistic voxelized volume reconstruction. In Proceedings of the
+IEEE International Conference on Computer Vision. ICCV 1999, 1999.
+[7] F. Dellaert and L. Yen-Chen. Neural volume rendering: Nerf and beyond.arXiv preprint arXiv:2101.05204,
+2020.
+[8] Y . Furukawa and J. Ponce. Accurate, dense, and robust multiview stereopsis.IEEE Transactions on Pattern
+Analysis and Machine Intelligence, 32(8):1362–1376, 2010.
+[9] S. Galliani, K. Lasinger, and K. Schindler. Massively parallel multiview stereopsis by surface normal
+diffusion. In Proceedings of the IEEE International Conference on Computer Vision, pages 873–881, 2015.
+[10] K. Genova, F. Cole, D. Vlasic, A. Sarna, W. T. Freeman, and T. Funkhouser. Learning shape templates
+with structured implicit functions. In Proceedings of the IEEE/CVF International Conference on Computer
+Vision, pages 7154–7164, 2019.
+[11] A. Gropp, L. Yariv, N. Haim, M. Atzmon, and Y . Lipman. Implicit geometric regularization for learning
+shapes. arXiv preprint arXiv:2002.10099, 2020.
+[12] S. Izadi, D. Kim, O. Hilliges, D. Molyneaux, R. Newcombe, P. Kohli, J. Shotton, S. Hodges, D. Freeman,
+A. Davison, et al. Kinectfusion: real-time 3d reconstruction and interaction using a moving depth camera.
+In Proceedings of the 24th annual ACM symposium on User interface software and technology , pages
+559–568, 2011.
+[13] R. Jensen, A. Dahl, G. V ogiatzis, E. Tola, and H. Aanæs. Large scale multi-view stereopsis evaluation. In
+2014 IEEE Conference on Computer Vision and Pattern Recognition, pages 406–413. IEEE, 2014.
+[14] M. Kazhdan, M. Bolitho, and H. Hoppe. Poisson Surface Reconstruction. In A. Sheffer and K. Polthier,
+editors, Symposium on Geometry Processing. The Eurographics Association, 2006.
+[15] P. Kellnhofer, L. Jebe, A. Jones, R. Spicer, K. Pulli, and G. Wetzstein. Neural lumigraph rendering. In
+CVPR, 2021.
+[16] D. P. Kingma and J. Ba. Adam: A method for stochastic optimization. arXiv preprint arXiv:1412.6980,
+2014.
+[17] Y . Lipman. Phase transitions, distance functions, and implicit neural representations. arXiv preprint
+arXiv:2106.07689, 2021.
+[18] L. Liu, J. Gu, K. Zaw Lin, T.-S. Chua, and C. Theobalt. Neural sparse voxel ﬁelds. Advances in Neural
+Information Processing Systems, 33, 2020.
+10
+
+===== PDF PAGE 11 =====
+
+[19] S. Liu, Y . Zhang, S. Peng, B. Shi, M. Pollefeys, and Z. Cui. Dist: Rendering deep implicit signed distance
+function with differentiable sphere tracing. arXiv preprint arXiv:1911.13225, 2019.
+[20] S. Lombardi, T. Simon, J. Saragih, G. Schwartz, A. Lehrmann, and Y . Sheikh. Neural volumes: Learning
+dynamic renderable volumes from images. arXiv preprint arXiv:1906.07751, 2019.
+[21] W. E. Lorensen and H. E. Cline. Marching cubes: A high resolution 3d surface construction algorithm.
+ACM siggraph computer graphics, 21(4):163–169, 1987.
+[22] N. Max. Optical models for direct volume rendering. IEEE Transactions on Visualization and Computer
+Graphics, 1(2):99–108, 1995.
+[23] L. Mescheder, M. Oechsle, M. Niemeyer, S. Nowozin, and A. Geiger. Occupancy networks: Learning 3d
+reconstruction in function space. In Proceedings of the IEEE Conference on Computer Vision and Pattern
+Recognition, pages 4460–4470, 2019.
+[24] M. Michalkiewicz, J. K. Pontes, D. Jack, M. Baktashmotlagh, and A. Eriksson. Implicit surface representa-
+tions as layers in neural networks. In Proceedings of the IEEE/CVF International Conference on Computer
+Vision, pages 4743–4752, 2019.
+[25] B. Mildenhall, P. P. Srinivasan, M. Tancik, J. T. Barron, R. Ramamoorthi, and R. Ng. Nerf: Representing
+scenes as neural radiance ﬁelds for view synthesis. In ECCV, 2020.
+[26] M. Niemeyer, L. Mescheder, M. Oechsle, and A. Geiger. Differentiable volumetric rendering: Learning
+implicit 3d representations without 3d supervision. arXiv preprint arXiv:1912.07372, 2019.
+[27] M. Niemeyer, L. Mescheder, M. Oechsle, and A. Geiger. Occupancy ﬂow: 4d reconstruction by learning
+particle dynamics. In Proceedings of the IEEE/CVF International Conference on Computer Vision, pages
+5379–5389, 2019.
+[28] M. Nießner, M. Zollhöfer, S. Izadi, and M. Stamminger. Real-time 3d reconstruction at scale using voxel
+hashing. ACM Trans. Graph., 32(6), Nov. 2013.
+[29] M. Oechsle, L. Mescheder, M. Niemeyer, T. Strauss, and A. Geiger. Texture ﬁelds: Learning texture
+representations in function space. In Proceedings of the IEEE/CVF International Conference on Computer
+Vision, pages 4531–4540, 2019.
+[30] M. Oechsle, M. Niemeyer, L. Mescheder, T. Strauss, and A. Geiger. Learning implicit surface light ﬁelds.
+arXiv preprint arXiv:2003.12406, 2020.
+[31] M. Oechsle, S. Peng, and A. Geiger. Unisurf: Unifying neural implicit surfaces and radiance ﬁelds for
+multi-view reconstruction. arXiv preprint arXiv:2104.10078, 2021.
+[32] J. J. Park, P. Florence, J. Straub, R. Newcombe, and S. Lovegrove. Deepsdf: Learning continuous signed
+distance functions for shape representation. In Proceedings of the IEEE Conference on Computer Vision
+and Pattern Recognition, pages 165–174, 2019.
+[33] A. Paszke, S. Gross, S. Chintala, G. Chanan, E. Yang, Z. DeVito, Z. Lin, A. Desmaison, L. Antiga, and
+A. Lerer. Automatic differentiation in pytorch. 2017.
+[34] S. Peng, M. Niemeyer, L. Mescheder, M. Pollefeys, and A. Geiger. Convolutional occupancy networks. In
+A. Vedaldi, H. Bischof, T. Brox, and J.-M. Frahm, editors,Computer Vision – ECCV 2020, pages 523–540,
+Cham, 2020. Springer International Publishing.
+[35] S. Saito, Z. Huang, R. Natsume, S. Morishima, A. Kanazawa, and H. Li. Pifu: Pixel-aligned implicit
+function for high-resolution clothed human digitization. In Proceedings of the IEEE/CVF International
+Conference on Computer Vision, pages 2304–2314, 2019.
+[36] J. L. Schönberger, E. Zheng, M. Pollefeys, and J.-M. Frahm. Pixelwise view selection for unstructured
+multi-view stereo. In European Conference on Computer Vision (ECCV), 2016.
+[37] S. M. Seitz and C. R. Dyer. Photorealistic scene reconstruction by voxel coloring. International Journal of
+Computer Vision, 35(2):151–173, 1999.
+[38] V . Sitzmann, M. Zollhöfer, and G. Wetzstein. Scene representation networks: Continuous 3d-structure-
+aware neural scene representations. In Advances in Neural Information Processing Systems , pages
+1119–1130, 2019.
+[39] P. P. Srinivasan, B. Deng, X. Zhang, M. Tancik, B. Mildenhall, and J. T. Barron. Nerv: Neural reﬂectance
+and visibility ﬁelds for relighting and view synthesis. In CVPR, 2021.
+11
+
+===== PDF PAGE 12 =====
+
+[40] T. Takikawa, J. Litalien, K. Yin, K. Kreis, C. Loop, D. Nowrouzezahrai, A. Jacobson, M. McGuire, and
+S. Fidler. Neural geometric level of detail: Real-time rendering with implicit 3d shapes. arXiv preprint
+arXiv:2101.10994, 2021.
+[41] Q. Xu, W. Wang, D. Ceylan, R. Mech, and U. Neumann. Disn: Deep implicit surface network for
+high-quality single-view 3d reconstruction. arXiv preprint arXiv:1905.10711, 2019.
+[42] Y . Yao, Z. Luo, S. Li, J. Zhang, Y . Ren, L. Zhou, T. Fang, and L. Quan. Blendedmvs: A large-scale dataset
+for generalized multi-view stereo networks. Computer Vision and Pattern Recognition (CVPR), 2020.
+[43] L. Yariv, Y . Kasten, D. Moran, M. Galun, M. Atzmon, B. Ronen, and Y . Lipman. Multiview neural surface
+reconstruction by disentangling geometry and appearance. Advances in Neural Information Processing
+Systems, 33, 2020.
+[44] L. Yen-Chen. Nerf-pytorch. https://github.com/yenchenlin/nerf-pytorch/, 2020.
+[45] K. Zhang, G. Riegler, N. Snavely, and V . Koltun. Nerf++: Analyzing and improving neural radiance ﬁelds.
+arXiv:2010.07492, 2020.
+Supplementary Material
+A Additional results
+A.1 Sampling ablation study
+Figure 8 depicts an ablation study that we performed for evaluating the sampling algorithm, by
+replacing it with other sampling strategies. We compared with the following alternatives: Uniform
+stands for an uniform sampling of 256 samples along each ray ; 2-networks denotes a hierarchical
+sampling using coarse and ﬁne networks as suggested in [25]; our sampling algorithm as suggested
+in section 3.4 where the maximal number of iterations is set to 1 or 5 (the choice in the paper). We
+note that using 1 iteration resembles one level of sampling as in the hierarchical sampling of [25].
+As can be seen in Figure 8 (see also reported Chamfer and PSNR scores) alternative sampling
+procedures lead to lower accuracy and some artifacts in the geometry (see e.g., head top, and nose
+areas) and rendering (see e.g., salt and pepper noise and over-smoothed areas).
+Figure 8: Sampling ablation study: the left side depicts the geometry reconstruction results with
+the corresponding Chamfer distances, whereas the right side presents rendering results with their
+corresponding PSNRs.
+A.2 Positional encoding ablation
+We perform an ablation study on the level of positional encoding used in the geometry network. We
+note that V olSDF use level 6 positional encoding, while NeRF use level 10. In Figure 9 we show the
+DTU Bunny scene with positional encoding levels 6 and 10 for both NeRF and V olSDF; we report
+both PSNR for the rendered images and Chamfer distance to the learned surfaces. Note that higher
+positional encoding improves specular highlights and details of V olSDF but adds some undesired
+noise to the reconstructed surface.
+12
+
+===== PDF PAGE 13 =====
+
+NeRF - PE 6 NeRF - PE 10 VolSDF - PE 6 VolSDF - PE 10 NeRF - PE 6 NeRF - PE 10 VolSDF - PE 6 VolSDF - PE 10
+3.02 2.88 1.08 2.37 31.38 31.68 31.49 31.8
+Figure 9: Positional Encoding (PE) ablation. We note the tradeoff between smoother geometry with
+PE level 6 versus detailed rendering and slightly higher noise with PE level 10. Note that in both
+cases NeRF fails to decompose correctly density and radiance ﬁeld.
+A.3 Multi-view 3D reconstruction
+Figures 10 and 11 show additional qualitative results for DTU and BlendedMVS datasets, respectively.
+We further provide a video with qualitative rendering results of the learned geometries and radiance
+ﬁelds from simulated camera paths (including novel views); note that V olSDF rendering alleviates
+NeRF’s salt and pepper artifacts, while producing higher ﬁdelity geometry approximation.
+Figure 10: Qualitative results for the reconstructed geometries of objects from the DTU dataset.
+Figure 11: Qualitative results sampled from the BlendedMVS dataset. For each scan we present a
+visualization of a rendered image and the 3D geometry.
+13
+
+===== PDF PAGE 14 =====
+
+A.4 Limitations
+Figure 12: Failure cases, see details in the text.
+Figure 12 shows the main failure
+cases of our method: First, we
+observe that the geometry for un-
+seen regions is not well deﬁned
+and can be completed arbitrarily
+by the algorithm, see e.g., the an-
+gle statue head top in (a), and
+the reverse side of the snow man
+statue in (b). Second, homoge-
+neous texture-less areas are hard
+to reconstruct faithfully, see e.g.,
+the white background desk in (c).
+These limitations can potentially
+be alleviated with the addition of
+extra assumptions such as minimal surface reconstruction [17] and/or deﬁning background color or
+predeﬁned geometry (e.g., a plane).
+A.5 Rendering comparison
+Figure 2 in the main paper shows a comparison of NeRF and V olSDF rendering for the same scene
+using the same random sampling strategy of the inverse opacity function. For NeRF, replacing
+random sampling with regularly-spaced sampling introduces different artifacts as shown in Figure 13.
+In contrast, V olSDF produces consistent rendering results regardless of the sampling strategy.
+NeRF random sampling NeRF regularly-spaced sampling VolSDF
+Figure 13: Comparison of random versus regularly-spaced sampling in NeRF. V olSDF produces
+consistent results in both cases.
+A.6 Normal dependency in radiance ﬁeld
+As presented in [ 43], incorporating the zero level set normal in surface rendering improves both
+reconstruction quality and disentanglement of geometry and radiance. Incorporating the level set’s
+normal has similar effect in the radiance ﬁeld representation of V olSDF; see Figure 14 where we
+compare using radiance ﬁeld with and without normal dependency.
+Figure 14: Geometry and radiance ﬁeld disentanglement is successful with normal information
+incorporated in the radiance ﬁeld, and partially fails without it.
+14
+
+===== PDF PAGE 15 =====
+
+A.7 Disentanglement of geometry and appearance
+Figure 15 shows additional results for unsupervised disentanglement of geometry and radiance ﬁeld
+(switching the radiance ﬁelds of three independently trained scenes). Note how the material and
+light from one scene is gracefully transferred to the two other scenes. We further provide in the
+supplementary video the 360 degrees camera path for one of the swaps.
+Figure 15: Additional results of geometry and radiance ﬁeld disentanglement in BlendedMVS. The
+diagonal depicts the trained geometry and radiance, while the off-diagonal demonstrates post-training
+mix and match of geometries and radiance ﬁelds.
+B Experiments setup
+B.1 Camera Normalization
+We used the known camera poses to shift the coordinate system, locating the object at the origin. This
+is done using a least squares solution for the intersection point of all camera principal axes. Let Rmax
+be the maximal camera center norm, we further apply a global scale of 3
+Rmax∗1.1 to place all camera
+centers inside a sphere of radius 3, centered at the origin.
+B.2 Datasets
+DTU We used the formal evaluation script to measure the Chamfer l1 distance between each
+reconstructed object to its corresponding ground truth point cloud. For fare comparison with [43],
+we used their masks (with a dilation of 50 pixels) to remove non visual hull parts from each output
+of both ours and [25]. Speciﬁcally, from an output mesh, we remove a 3D point (and its adjacent
+triangles) if it is projected to a zero pixel label in any image. Finally, we used the largest connected
+component mesh for evaluation. The results for COLMAP and IDR are taken from [43].
+BlendedMVS We used the ground truth meshes supplied by the authors to evaluate the Chamfer
+l1 distances from the output surfaces. For each mesh we evaluated the largest connected surface
+component above the ground plane. To measure the Chamfer l1 distance we used 100K random
+point samples from each surface.
+15
+
+===== PDF PAGE 16 =====
+
+B.3 Additional implementation details
+Architecture and hyper-parameters As described in section 3.5, our model architecture consists
+of two MLP networks, where the geometry network fϕ has 8 layers with hidden layers of width 256,
+and a single skip connection from the input to the 4th layer. The geometry MLP gets a 3D position,
+x, and outputs the SDF value and an extra feature vector z of size 256, i.e., fϕ(x) = (d(x), z(x))∈
+R1+256. We initialized fϕ using the geometric initialization presented in [1], so thatd produces an
+approximated SDF to the unit sphere. The radiance ﬁeld network Lψ receives a 3D position x, the
+normal to its level set, n, and the (geometry) feature vector z, as well as the view direction v, and
+outputs a RGB value. It consists of 4 layers of width 256, and ends with a Sigmoid activation for
+providing valid color values. In addition to these two networks we have an additional scalar parameter
+β that is initialized to 0.1.
+To capture the high frequencies of the geometry and radiance ﬁeld, we exploit Positional Encoding
+(PE) [25] for the position x and view direction v in the geometry and radiance ﬁeld. For the position
+x we use 6 PE levels, and for the the view direction v we use 4 PE levels, as in [43]. The inﬂuence of
+different levels of frequencies applied to the position is presented in the Section A.2.
+Training details We trained our networks using the ADAM optimizer [16] with a learning rate
+initialized with 5e−4 and decayed exponentially during training to 5e−5. Each model was trained
+for 100K iterations on scenes from the DTU dataset, and for 200K on scenes from the BlendedMVS
+dataset. Training one model from the DTU dataset takes approximately 12 hours. Training was done
+on a single Nvidia V-100 GPU, using PYTORCH deep learning framework [33].
+Mesh extraction We use the Marching Cubes algorithm [21] for extracting each surface mesh from
+the zero level set of the signed distance function deﬁned byd(x).
+Modeling the background To satisfy the assumption that all rays, including rays that do not
+intersect any surface, are eventually occluded (i.e.,O(∞) = 1), we model our SDF as:
+dΩ(x) = min{d(x),r−∥ x∥2}, (19)
+wherer denotes a predeﬁned scene bounding sphere (in out experimentsr = 3, see Section B.1 for
+more details about camera normalization). During the rendering process, the maximal depth for ray
+samples, denoted byM in Sec. 3.2, is set to 2r. Intuitively, this modiﬁcation can be considered as
+modeling the background using a 360 degrees panorama on the scene boundaries.
+For modeling more complex backgrounds as in the blendedMVS dataset, we follow the parametriza-
+tion presented in NeRF++ [45]: the volume outside a radius 3 sphere (the background) is modeled
+using an additional NeRF network, predicting the background point density and radiance ﬁeld.
+Each 3D background point (xb,yb,zb) is modeled using a 4D representation (x′,y′,z′, 1
+r ) where
+∥(x′,y′,z′)∥ = 1 and (xb,yb,zb) = r· (x′,y′,z′). For rendering the background component of a
+pixel, we use 32 points calculated by sampling 1
+r uniformly in the range(0, 1
+3]. More details regarding
+this parametrization (referred as the "inverted sphere parametrization") can be found in [45].
+B.4 Baselines
+NeRF For running NeRF [25] we used a slightly modiﬁed version of the PYTORCH implementation
+suggested by [44]. Following the ofﬁcial implementation code2 of NeRF we extracted the 50 level
+set of the learned density as NeRF geometry reconstruction.
+NeRF++ We used the ofﬁcial code3 of NeRF++ [45]. All the cameras are normalized inside a unit
+sphere, and we train two networks (one foreground network in normal coordinates, one background
+network in inverse sphere coordinates). For foreground, we used 64 uniform samples and 128
+hierarchical samples; for background, we used 32 uniform and 64 hierarchical samples. Similar to
+NeRF experiments, we extracted the 50 level set of the foreground density as reconstruction.
+2https://github.com/bmild/nerf
+3https://github.com/Kai-46/nerfplusplus
+16
+
+===== PDF PAGE 17 =====
+
+C Proofs and additional lemmas
+AsdΩ is not everywhere differentiable we need to bound the Lipschitz constant ofσ, rather than its
+derivative. The Lipshcitz constant is deﬁned as a constant Ki > 0 so that|σ(x(s))−σ(x(t))|≤
+Ki|s−t|, for alls,t∈ [ti,ti+1].
+Theorem 3. The Lipshcitz constant of the densityσ within a segment [ti,ti+1] satisﬁes
+Ki≤ α
+2β exp
+(
+−d⋆
+i
+β
+)
+, whered⋆
+i = min
+s∈[ti,ti+1]
+y/∈Bi∪Bi+1
+∥x(s)− y∥, (20)
+andBi ={x|∥ x− x(ti)∥<|di|},di =dΩ(x(ti)).
+The constantd∗
+i can be computed explicitly usingdi,di+1,ti,ti+1 as described in the next proposition.
+Proposition 1. The lower distance boundd∗
+i can be computed using the following formulas:
+d⋆
+i =
+
+
+
+0 |di| +|di+1|≤ δi
+min{|di|,|di+1|}
+⏐⏐|di|2−|di+1|2⏐⏐≥δ2
+i
+hi otherwise
+, (21)
+di =dΩ(x(ti)),hi = 2
+δi
+√
+s(s−δi)(s−|di|)(s−|di+1|),s = 1
+2(δi +|di|+|di+1|),δi =ti+1−ti.
+Proof of Theorem 1. We denote by Φβ the Probability Density Function (PDF) of the Laplace distri-
+bution (the CDF of which is given in equation 3),
+d
+dtΨβ(s) = Φβ(s) = 1
+2β exp
+(
+−|s|
+β
+)
+. (22)
+Lets,t∈ [ti,ti+1],
+|σ(x(s))−σ(x(t))| =α|Ψβ(−dΩ(x(s)))− Ψβ(−dΩ(x(t)))|
+≤α|dΩ(x(s))−dΩ(x(t))| max
+t∈[ti,ti+1]
+|Φβ(−dΩ(x(t)))|
+≤α|s−t| Φβ
+(
+min
+t∈[ti,ti+1]
+|dΩ(x(t))|
+)
+≤α|s−t| Φβ(d∗
+i )
+where the ﬁrst equality is by deﬁnition of σ (equation 2), the ﬁrst inequality uses the fact that
+the Lipschitz constant of a continuously differential function is the maximum of (absolute value
+of) its derivative. The second inequality uses the following Lemma A1 and the fact that Φβ is
+symmetric w.r.t. zero, positive, and monotonically decreasing at [0,∞). The last inequality can
+be justiﬁed by noting that by deﬁnition of the distance functionM⊂ (Bi∪Bi+1)c and therefore
+mint∈[ti,ti+1]|dΩ(x(t))|≥ d∗
+i .
+Proof of Proposition 1. We wish to ﬁnd the distance of the two sets: A = [ x(ti), x(ti+1)] and
+B =∂((Bi∪Bi+1)c). That isd∗
+i = mina∈A,b∈B∥a− b∥. Since these two sets are compact, their
+cartesian product is compact, and the minimum is achieved. Denote this minimum (a∗, b∗), where
+a∗∈A and b∗∈B.
+First, ifBi∩Bi+1 =∅ thend∗
+i = 0. This case is characterized by|di| +|di+1|≤ δi. Henceforth we
+assume|di| +|di+1|>δ i.
+Now we consider several cases. If a∗ = x(ti) the minimal distance is|di|, and similarly the distance
+is|di+1| if a∗ = x(ti+1). Otherwise, if a∗∈ (x(ti), x(ti+1)) Lagrange Multipliers imply that
+a∗− b∗⊥ v, namely is orthogonal to the ray. In this case we have two options to consider: First,
+b∗∈ ¯Bi∩ ¯Bi+1, where ¯Bi is the closure of the ballBi. In this case Heron’s formula provides the
+minimal distancehi, as the height of the triangle ∆(x(ti), b∗, x(ti+1)).
+Otherwise b∗∈ ¯Bi or b∗∈ ¯Bi+1. Lets assume the former (the latter is treated similarly). Lagrange
+multipliers imply that b∗− a∗∥b∗− x(ti). This necessarily means that a∗ = x(ti), leading to a
+contradiction with the assumption that a∗∈ (x(ti), x(ti+1)).
+17
+
+===== PDF PAGE 18 =====
+
+To check if a∗∈ (x(ti), x(ti+1)) and b∗∈ ¯Bi∩ ¯Bi+1 it is enough to check that the angles at x(ti)
+and x(ti+1) in the triangle ∆(x(ti), b∗, x(ti+1)) are acute, or equivalently that
+⏐⏐|di|2−|di+1|2⏐⏐<
+δ2
+i (the latter can be shown with the Law of Cosines).
+Lemma A1. The distance functiond =dΩ to a compact surfaceM is Lipschitz with constant 1, i.e.,
+|d(x)−d(y)|≤∥ x− y∥, for all x, y.
+Proof of Lemma A1. Let x∗∈M be the closest point to x, and y∗∈M the closets point to y. If
+d(x)d(y)< 0, then|d(x)−d(y)| =∥x− x∗∥ +∥y− y∗∥≤∥ y− z∥ +∥z− x∥, for all z∈M .
+However, from mean value theorem we know there exists z∈M on the straight line [x, y], and
+therefore|d(x)−d(y)|≤∥ x− y∥. If d(x)d(y)≥ 0, then|d(y)−d(x)| =||d(y)|−| d(x)||.
+Now,
+|d(y)| =∥y− y∗∥≤∥ y− x∗∥
+≤∥ y− x∥ +∥x− x∗∥
+=∥x− y∥ +|d(x)|.
+Therefore|d(y)|−| d(x)|≤∥ x− y∥. The other direction follows by switching the roles of x, y.
+We proved|d(x)−d(y)|≤∥ x− y∥.
+Derivation of equation 12. For a single interval [tk,tk+1],
+⏐⏐⏐⏐
+∫ ti+1
+ti
+σ(x(s))ds−δiσi
+⏐⏐⏐⏐≤
+∫ ti+1
+ti
+|σ(x(s))−σ(x(ti))|ds≤Ki
+δ2
+i
+2
+Plugging the Lipschitz bound from Theorem 1 (equation 21) provides that the error in equation 9 for
+t∈ [tk,tk+1] can be bounded by
+|E(t)|≤ ˆE(t) = α
+4β
+(k−1∑
+i=1
+δ2
+ie−
+d⋆
+i
+β + (t−tk)2e−
+d⋆
+k
+β
+)
+. (23)
+Theorem 4. Fort∈ [0,M ], the error of the approximated opacity ˆO can be bounded as follows:
+⏐⏐⏐O(t)− ˆO(t)
+⏐⏐⏐≤ exp
+(
+−ˆR(t)
+)(
+exp
+(
+ˆE(t)
+)
+− 1
+)
+(24)
+Proof of Theorem 4. This bound is derived as follows:
+⏐⏐⏐O(t)− ˆO(t)
+⏐⏐⏐ =
+⏐⏐⏐⏐exp
+(
+−ˆR(t)
+)
+− exp
+(
+−
+∫ t
+0
+σ(x(s))ds
+)⏐⏐⏐⏐ = exp
+(
+−ˆR(t)
+)
+|1− exp (−E(t))|
+≤ exp
+(
+−ˆR(t)
+)(
+exp(ˆE(t))− 1
+)
+,
+where the last inequality is due to the inequality |1− exp(r)| ≤exp(|r|)− 1 and the bound
+|E(t)|≤ ˆE(t) from equation 12.
+Lemma 1. Fixβ >0. For anyϵ> 0 a sufﬁcient dense samplingT will provideBT,β <ϵ .
+Proof of Lemma 1. Noting that exp(−ˆR(t))≤ 1, equation 15 leads to
+BT,β≤
+(
+exp
+(
+ˆE(tn)
+)
+− 1
+)
+=
+(
+exp
+(
+α
+4β
+n−1∑
+i=1
+δ2
+ie−
+d⋆
+i
+β
+)
+− 1
+)
+≤
+(
+exp
+(
+α
+4β
+n−1∑
+i=1
+δ2
+i
+)
+− 1
+)
+.
+Lastly we note that the inner sum satisﬁes∑
+iδ2
+i≤M maxiδi, and in turn this implies that dense
+sampling can achieve arbitrary low error bound.
+18
+
+===== PDF PAGE 19 =====
+
+Lemma 2. Fixn> 0. For anyϵ> 0 a sufﬁciently largeβ that satisﬁes
+β≥ αM 2
+4(n− 1) log(1 +ϵ) (25)
+will provideBT,β≤ϵ.
+Proof of Lemma 2. Assuming sufﬁciently large β that satisﬁes equation 25, then following the
+derivation of Lemma 1 and assuming equidistance sampling, i.e.δi = M
+n−1, leads to
+BT,β≤
+(
+exp
+(
+α
+4β
+n−1∑
+i=1
+δ2
+i
+)
+− 1
+)
+=
+(
+exp
+( αM 2
+4(n− 1)β
+)
+− 1
+)
+≤
+(
+exp
+(
+log(1 +ϵ)
+)
+− 1
+)
+=ϵ
+D Numerical integration
+Standard numerical quadrature in volume rendering is based on the rectangle rule [22], which we
+repeat here for completeness. Quantities with ˆdenote approximated quantities. For a set of discrete
+samplesS ={si}m
+i=1, 0 = s1 < s2 < ... < sm =M we letδi =si+1−si,σi =σ(x(si)), and
+Li =L(x(si), n(si), v). Applying the rectangle rule (left Riemann sum) to approximate the integral
+in equation 7 we have
+I(c, v) =
+∫ ∞
+0
+L(x(t), n(t), v)τ(t)dt
+=
+∫ M
+0
+L(x(t), n(t), v)τ(t)dt +
+∫ ∞
+M
+L(x(t), n(t), v)τ(t)dt
+≈
+m−1∑
+i=1
+δiτ(si)Li,
+(26)
+where we assumed that M is sufﬁciently large so that the integral over the segement [M,∞) is
+negligible, and the integral over [0,M ] is approximated with the rectangle rule, andτ(si) =σiT (si)
+as given in equation 6. The rectangle rule is applied yet again to approximate the transparencyT :
+T (si)≈ ˆT (si) = exp
+
+−
+i−1∑
+j=1
+σjδj
+
+.
+To provide a discrete probability distribution ˆτ that parallels the continuous one τ, [22] deﬁnes
+pi = exp(−σiδi) that can be interpreted as the probability that light passes through the segment
+[si,si+1]. Then, using ˆT (si) =∏i−1
+j=1pi, and the approximationδiσi≈ (1− exp(−δiσi)) = 1−pi,
+the approximation in equation 26 takes the form
+I(c, v)≈ ˆI(c, v) =
+m−1∑
+i=1
+
+(1−pi)
+i−1∏
+j=1
+pj
+
+Li =
+m−1∑
+i=1
+ˆτiLi
+where the discrete probability is given by
+ˆτi = (1−pi)
+i−1∏
+j=1
+pj for 1≤i≤m− 1, and ˆτm =
+m−1∏
+j=1
+pj
+establishing that ˆτi,i = 1,...,m is indeed a discrete probability. Note that although ˆτm is not used
+in ˆI above, we added it for implementation ease. Since we use a bounding sphere (see equation 19)
+andM is chosen so thatsm is always outside this sphere, ˆτm≈ 0.
+19

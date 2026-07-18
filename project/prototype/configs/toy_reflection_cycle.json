@@ -1,0 +1,18 @@
+{
+  "seed": 20260717,
+  "trials": 200,
+  "true_curvature": 0.75,
+  "initial_curvature": -0.25,
+  "normal_offset_rad": 0.18,
+  "environment_direction_rad": -0.65,
+  "surface_x": [-0.8, -0.4, 0.0, 0.4, 0.8],
+  "x_noise_std": 0.006,
+  "false_match_index": 4,
+  "false_match_direction_offset_rad": 0.55,
+  "cycle_rejected_weight": 0.03,
+  "huber_delta_rad": 0.12,
+  "grid_min": -1.5,
+  "grid_max": 2.0,
+  "grid_steps": 7001,
+  "information_threshold": 0.0001
+}

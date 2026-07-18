@@ -1,0 +1,979 @@
+
+
+===== PDF PAGE 1 =====
+
+BiGS: Bidirectional Gaussian Primitives for Relightable 3D Gaussian Splatting
+Zhenyuan Liu1,2, Yu Guo3, Xinyuan Li1, Bernd Bickel2, Ran Zhang1
+1Tencent PCG, New York, USA
+2ETH Zurich, Zurich, Switzerland
+3George Mason University, Fairfax, USA
+zhenyliu@ethz.ch, tflsguoyu@gmail.com, xinyuanli@global.tencent.com,
+bickelb@ethz.ch, ranorizhang@global.tencent.com
+Input OLAT Data Intrinsic 
+Decomposition Point Light Relighting Env. Map & Point Light Relighting
+Ours
+Reference
+Figure 1. BiGS reconstructs view- and light-dependent color functions for Gaussian Splats using OLAT data such as the shown translucent
+DRAGON of 31,252 bidirectional Gaussian primitives. Our model decomposes the appearance of each primitive into different intrinsic
+components and is able to achieve plausible relighting and novel view synthesis with various environment maps and point light sources.
+Abstract
+We present Bidirectional Gaussian Primitives, an image-
+based novel view synthesis technique designed to represent
+and render 3D objects with surface and volumetric materi-
+als under dynamic illumination. Our approach integrates
+light intrinsic decomposition into the Gaussian splatting
+framework, enabling real-time relighting of 3D objects. To
+unify surface and volumetric material within a cohesive ap-
+pearance model, we adopt a light- and view-dependent scat-
+tering representation via bidirectional spherical harmonics.
+Our model does not use a specific surface normal-related
+reflectance function, making it more compatible with vol-
+umetric representations like Gaussian splatting, where the
+normals are undefined. We demonstrate our method by re-
+constructing and rendering objects with complex materials.
+Using One-Light-At-a-Time (OLAT) data as input, we can
+reproduce photorealistic appearances under novel lighting
+conditions in real time.
+1. Introduction
+Capturing and rendering 3D content from images has been a
+long-standing research topic in computer graphics and com-
+puter vision, with a wide range of applications in virtual
+production, video games, architecture, and mixed reality.
+Recently, 3D Gaussian Splatting (3DGS) [12] has
+emerged as a novel 3D representation that excels in these
+areas, delivering both a high level of photo-realism and
+real-time performance. By representing scenes with a set
+of anisotropic Gaussian primitives, it can effectively cap-
+ture complex visual details and render them quickly. How-
+ever, the spherical harmonics based appearance model used
+in 3DGS is only capable of synthesizing novel views under
+the static illumination in the capture data, unable to adapt to
+new lighting conditions. This limits the usage of 3DGS in
+interactive applications like video games and mixed reality,
+where dynamic lighting plays an essential role.
+Recent research [4, 11] has attempted to address this
+limitation by incorporating surface-based shading models
+1
+arXiv:2408.13370v1  [cs.CV]  23 Aug 2024
+
+===== PDF PAGE 2 =====
+
+into the framework of Gaussian Splatting, describing how
+light interacts with Gaussian primitives. These models can
+work well for objects with surface-based materials, such as
+smooth or rough solid objects. However, they tend to strug-
+gle with fuzzy objects that lack a clear surface definition,
+like fur and hair, or those with volumetric appearances that
+are not solely determined by their surface. For example,
+subsurface scattering in translucent objects presents signifi-
+cant challenges for surface-based models.
+In this paper, we introduce a lighting-dependent ap-
+pearance model for Gaussian primitives based on bidirec-
+tional spherical harmonics. As shown in Fig. 1, our ap-
+proach enables the rendering of 3D objects with various
+materials under dynamic illumination, including both near-
+field and environmental lighting. Our unified representa-
+tion does not make assumption of the materials of the ob-
+jects, therefore enabling the modeling of both surface-based
+and volumetric appearance. By modeling the light model
+as discussed in Sec. 3, we compute the diffused scatter-
+ing and directional scattering components as an intrinsic
+decomposition of lighting-dependent radiance in Sec. 4.1.
+With a bidirectional spherical harmonics representation, de-
+scribed in Sec. 4.2, we efficiently model and render com-
+plex materials under dynamic lighting conditions, as de-
+tailed in Sec. 4.3. Finally, in Sec. 5, we present our physics-
+inspired regularization terms that lead to a more stable op-
+timization process of our model on our OLAT data, and ex-
+periments with synthetic data and light-stage capture data as
+shown in Sec. 6. To summarize, our contributions include:
+• A novel formulation of relightable Gaussian primitives,
+accounting for both surface and volume appearances.
+• Bidirectional spherical harmonics for representing the
+light–dependent scattering function for Gaussian primi-
+tives.
+• An optimization method for obtaining relightable Gaus-
+sian primitives from OLAT datasets.
+2. Related Work
+2.1. Relightable Gaussian Splatting
+Recently, Gaussian Splatting has become one of the most
+popular techniques in novel view synthesis. It repre-
+sents scenes using 3D Gaussian volumetric primitives and
+reaches high-level photorealism and real-time rendering
+performance via fast rasterization. One major limitation of
+Gaussian Splatting is that the illumination in the training
+data is baked into the model, making it challenging to render
+the scene under novel lighting conditions. Saito et al. [18]
+decomposes the color of the Gaussians into various compo-
+nents using multi-layer perceptrons (MLPs) for modeling
+human faces. SuGar [6] and 2D Gaussian Splatting [9] as-
+sume fully opaque surfaces and extract meshes and textures
+from Gaussian Splats by optimizing the shape of the Gaus-
+sian primitives from ellipsoids to planar disks. Gao et al. [4]
+proposes to derive a normal map from a depth field, and then
+extract shading properties using physics-based rendering.
+GaussianShader [11] estimates the normals of the Guas-
+sians using their shapes and proposes a shading model for
+reflective surfaces. GS-Phong [7] also assumes fully opaque
+Gaussians and applies the Blinn-Phong shading model to
+compute diffuse and specular colors. These methods all
+adopt surface-based appearance models, while our method
+sticks with a general lighting formulation that can repre-
+sent both surface and volumetric effects, hence without the
+need to drive all the Gaussians to be completely opaque or
+rely on a specific shading model. While there are also some
+works [3, 37] using Gaussian as primitives for volumetric
+ray tracing, reaching outstanding photorealism at a greater
+computation cost, our method is rasterization-based, with-
+out compromising real-time rendering speed.
+2.2. Relighting of Neural Implicit Representation
+Neural radiance field (NeRF) [1, 16] is another popular rep-
+resentation for novel view synthesis. It uses MLP to rep-
+resent spatially varying color and density fields, and apply
+ray marching to render. NeRF faces similar limitations as
+Gaussian Splatting: The illumination, geometry, and mate-
+rial of the objects in the training data are baked into the radi-
+ance fields. To separate the illumination and material, many
+researchers try to incorporate various material and lighting
+representations into NeRF by conditioning the color field
+on intermediate quantities such as visibility and lighting
+[23, 28] with a material/lighting model, leading to more ef-
+ficient rendering and relighting of objects of complex ap-
+pearance such as reflective surfaces [21, 25, 34, 36], self-
+emissive [10] and transparent objects [26]. Surface repre-
+sentations such as neural signed distance function [27, 30]
+are also introduced to disentangle geometry from appear-
+ance, enabling challenging material modeling and high-
+quality surface reconstruction simultaneously [2, 5, 14, 31].
+Using light transport hints generated from signed distance
+functions, Zeng et al. [33] also demonstrates relighting
+NeRF with high-frequency shadows and highlights. Other
+than surface materials, a range of scattering models for vol-
+umes are also incorporated to relight translucent objects
+[32, 38]. Zhang et al. [35] uses the SGGX phase func-
+tion [8] to achieve a parameterized subsurface scattering
+appearance. LitNeRF [19] decomposes the lighting into re-
+flectance and intrinsic components and demonstrates physi-
+cally plausible relighting performance for human faces. Our
+method shares the same spirit with LitNeRF in terms of
+the lighting model, but we only use spherical harmonics for
+representing different components in our model instead of
+MLP, and we also introduce additional regularization terms
+to disambiguate multiple solutions in the decomposition. A
+recent study by Lyu et al. [15] borrows the idea of precom-
+2
+
+===== PDF PAGE 3 =====
+
+Direct 
+Transport
+Indirect 
+Transport
+Diffuse
+Scattering
+Directional 
+Scattering
+Position
+Covariance
+Opacity
+ColorEnvironment Map
+Directional Light
+Point Light
+Camera
+Relight
+Gaussian
+Splat
+Rasterize
+🎥
+💡
+Parameters IntermediateInput
+Eq. (11) Eq. (1)
+Figure 2. Pipeline overview: our method introduces per-Gaussian optimizable lighting parameters: Tdir, Tind, ρ, and s, each represented
+using spherical harmonics. Given novel lighting conditions, we relight each Gaussian by generating the view-dependent color of each
+Gaussian L(ωo) represented by spherical harmonics that are compatible with the Gaussian rasterization pipeline, and therefore can render
+under novel light and view conditions.
+puted radiance transfer [17, 20] to enhance the relighting
+capability of NeRF considering global illumination.
+3. Background: 3D Gaussian Splatting
+3D Gaussian Splatting (3DGS) [12] represents a scene us-
+ing numerous volumetric primitives in the form of 3D Gaus-
+sian kernels. Each Gaussian primitive is characterized by
+a set of parameters, including its position µ (center of the
+primitive), covariance matrixΣ (parameterized by scale and
+rotation), opacity o at the center, and spherical harmonics
+coefficients that define the color function L(ωo), which de-
+pends on the view direction ωo.
+To render a scene represented by n 3D Gaussian primi-
+tives, all primitives are projected onto the camera plane, re-
+sulting in 2D Gaussian kernels with meanµ′
+i and covariance
+Σ′
+i. The color of a pixel centered at p is then determined by
+α-blending the projected Gaussians from the nearest to the
+farthest relative to the camera, following the equation:
+I(ωo) =
+nX
+i=1
+TiαiLi(ωo), Ti =
+i−1Y
+j=1
+(1 − αj). (1)
+Here, αi = oiGi(p) accounts for the falloff in-
+duced by the 2D Gaussian, where Gi(p) =
+exp
+ 
+− 1
+2 (p − µ′
+i)tΣ′−1
+i (p − µ′
+i)
+
+. The term Ti de-
+notes the transmittance of from the i-th Gaussian primitive
+to the camera, while the color function Li(ωo) encodes
+view-dependent color. This color function is represented
+by spherical harmonics. However, in Eq. (1), the color
+function is solely dependent on the view direction, making
+it only suitable for reconstructing and rendering objects
+under static illumination.
+To achieve the goal of reproducing appearance under dy-
+namic illumination, We extend the color function in Eq. (1)
+to model lighting-dependent Gaussian primitives. As il-
+lustrated in Fig. 2 and detailed in the following sections,
+the extended color function L(ωo) incorporates additional
+parameters, including direct and indirect light transport,
+as well as diffuse and directional scattering components.
+This allows us to take the input of diverse lighting condi-
+tions—including environment maps, directional lights, and
+point lights—along with camera settings, to render Gaus-
+sian splats under dynamic illumination.
+4. Relightable Gaussian Primitives
+4.1. Intrinsic Light Decomposition
+The key to relightable Gaussian primitives is to express the
+view-dependent color L(ωo) of each Gaussian as a function
+of both view direction and the lighting conditions, includ-
+ing the direction from the light source to the Gaussian ωi
+and the light source’s intensity in ωi, denoted by Le(ωi).
+This approach allows us to update L(ωo) when the lighting
+changes, and therefore to render under novel lighting con-
+ditions.
+Inspired by LitNeRF [19], we adopt the intrinsic de-
+composition model that partitions the color of each Gaus-
+sian into the sum of two components, assuming no self-
+emission:
+L(ωo) = Ldir(ωo) + Lind, (2)
+where Ldir stands for the direct illumination – the contri-
+bution from the light that travels from the emitter to the
+Gaussian directly and Lind for the indirect illumination that
+encompasses the light bounces and scatters in the scene and
+arrives at the Gaussian. We follow the common assumption
+that Lind does not depend on view direction [19].
+We model the direct illumination by modeling the atten-
+uation of light from the emitter that scatters into view direc-
+tion,
+Ldir(ωo) =
+Z
+S 2
+Tdir(ωi)Le(ωi)f (ωi, ωo) dωi, (3)
+where Tdir(ωi) : S 2 → R is the direct transport operator,
+which models the ratio of the light arriving from the emit-
+ter to the Gaussian in ωi, accounting for attenuation from
+3
+
+===== PDF PAGE 4 =====
+
+occlusion or absorption along the light direction; Le(ωi) is
+the light intensity at the emitter. The product of Tdir(ωi)
+and Le(ωi) essentially represents the amount of direct radi-
+ance the Gaussian receives from direction ωi. f (ωi, ωo) :
+S 2 × S2 → R3 is the scattering function, indicating the
+amount of scattering per RGB channel when light travels in
+from ωi and out into ωo. Deviating from LitNeRF [19], we
+choose to use 3 channels for the output of f to capture the
+colorful highlight that can be observed in metallic or irides-
+cent reflection, as shown in Fig. 7.
+For scattering functions to be physically meaningful,
+they have to satisfy properties such as being reciprocal,
+f (ωi, ωo) = f (ωo, ωi) ∀ωi, ωo. (4)
+Reciprocity results from the reversibility of light direc-
+tion. Another property of scattering functions originates
+from energy conservation – the amount of light arriving at
+a Gaussian cannot exceed the total amount of light leaving
+this Gaussian, leading to f of norm less than 1,
+Z
+S 2
+f (ωi, ωo) dωo ≤ 1 ∀ωi. (5)
+In BiGS, we explicitly enforce reciprocity to reduce
+the number of optimizable parameters and convert energy
+conservation into a penalty term to achieve a more sta-
+ble decomposition and optimization, as will be discussed
+Sec. 5.1. We further decompose f into two parts: a dif-
+fuse component ρ ∈ R3, which captures lighting- and view-
+independent features such as albedo and ambient occlusion,
+and a directional scattering component s(ωi, ωo), which
+models the lighting- and view-dependent aspects. With this
+decomposition, we have Eq. (3) rewritten as the following
+for direction illumination:
+Ldir(ωo) =
+Z
+S 2
+Tdir(ωi)Le(ωi)(ρ + s(ωi, ωo)) dωi. (6)
+As for indirect illumination Lind, we model it as a
+residue term that captures the direct illumination struggles
+to represent. We express it as
+Lind =
+Z
+S 2
+Tind(ωi)Le(ωi) dωi, (7)
+where Tind : S 2 → R3 is the indirect transport operator that
+models the light travels from the emitter to the Gaussian
+after multiple bounces. This term uses RGB channels, un-
+like Tdir to account for the color changes that happen during
+bounces.
+Different components in the intrinsic decomposition
+might lead to multiple solutions that produce similar final
+rendering, and we discuss how we regularize the compo-
+nents and disambiguate the solutions in Sec. 5.1.
+4.2. Bidirectional Spherical Harmonics
+In Sec. 4.1, we prepare our formulation of decomposing the
+light into multiple components Tdir(·), s(·, ·), Tind(·) and ρ.
+Many of these quantities are defined over S 2 or S 2 × S2.
+Next, we show how we use spherical harmonics to represent
+Tdir(·) and Tind(·), and spherical harmonics extended to
+inputs of 2 directions, dubbed bidirectional spherical har-
+monics to represent s(·, ·). Then we show how to use our
+representations to compute Gaussians’ colors that can be
+used for rasterization from arbitrary viewpoints.
+Spherical harmonics are a special set of orthonormal ba-
+sis functions defined over the surface of a unit sphere in 3D,
+serving as a great tool in real-time rendering [13, 20]. Using
+the first n spherical harmonics basis functions {yi(·)}n
+i=1,
+a function defined over S 2 can be represented by the sum
+of the bases and the n corresponding coefficients. Using
+Tdir(·) as an example: given a direction ω, Tdir(ω) can be
+evaluated as follows:
+Tdir(ω) =
+nX
+i=1
+ciyi(ω), (8)
+where ci is the coefficient corresponding to yi. Likewise,
+we can represent Tind(·) in the same fashion.
+For each Gaussian, we use the first 25 spherical harmon-
+ics basis functions to model Tdir(·) and each channel of
+Tind(·). This amounts to 25 coefficients for Tdir(·) and 75
+for Tind(·) (25 per RGB channel). These coefficients are the
+optimizable parameters in the training pipeline.
+Now we hope to find a representation for functions de-
+fined over S 2 × S2, for instance, s(·, ·). We can do this
+by composing two groups of spherical harmonics to form a
+new basis function for S 2 × S2. Using the first n spherical
+harmonics basis, s can be written as
+s(ωi, ωo) =
+nX
+i=1
+nX
+j=1
+cijyi(ωi)yj(ωo), (9)
+and we call yi(ωi)yj(ωo) bidirectional spherical harmon-
+ics. This leads to n2 coefficients {cij : ∀i, j= 1, 2, · · ·, n}.
+But n2 would have been more than we actually need. Eq. (9)
+does not enforce the reciprocity of s (Eq. (4)). We in-
+corporate this important physical property into s by letting
+cij = cji for all i, jpairs. This reduces the space of func-
+tion that can be represented from S 2 × S2 to those that are
+reciprocal; see Appendix A in supplementary material for a
+proof. And it also makes our model more compact by reduc-
+ing the number of parameters fromn2 to n(n + 1)/2. Using
+25 bases, s costs 325 × 3 = 975 parameters per primitive.
+One could evaluate the amount of scattering s(ωi, ωo)
+given ωi and ωo, and this results in evaluating s every time
+viewpoint (ωo) changes. The spherical harmonics represen-
+tation also allows us to evaluates over one input variableωi
+4
+
+===== PDF PAGE 5 =====
+
+for relighting and later evaluate overωo for novel view syn-
+thesis, so that we only need the second part of evaluation if
+only aim to render from a new view without changing the
+light. Specifically, given light entering the Gaussian from
+direction ωi, we can express the out-scatter color as a func-
+tion over all ωo, denoted by sωi (ωo) : S 2 → R3. Again, sωi
+can be represented by spherical harmonics:
+sωi (·) =
+nX
+j=0
+cjyj(·), (10)
+where coefficients cj = Pn
+i=1 cijyi(ωi) come from sum-
+ming up bases for ωi.
+4.3. Rendering Under Novel Lighting Conditions
+Given multiple directional lights in the direction of
+ωi0 , ωi1 , · · ·, ωit, · · ·and their corresponding light inten-
+sity Le(ωit). We evaluate Eq. (6) and Eq. (7) for direct and
+indirect illumination respectively, where the integral over
+S 2 becomes the summation of contribution from each light
+in the scene, each characterized by its direction ωi and in-
+tensity Le(ωi). The final color becomes the contribution
+from each light source:
+L(ωo) =
+X
+ωi t
+[Tdir(ωit)(ρ + sωi t (ωo)) + Tind(ωit))Le(ωit)] .
+(11)
+Here we evaluate Tdir and Tind by Eq. (8), and partially
+evaluate s(ωit, ωo) to sωi t (ωo) as per Eq. (10). This enables
+our model to generate spherical harmonics coefficients that
+are compatible with the original Gaussian Splatting raster-
+ization formulation. After we compute L per Gaussian, to
+render the relighted image I, it follows Eq. (1) in Sec. 3
+to compute the color of each pixel given camera parame-
+ters. Therefore, we compute Eq. (11) only if light condi-
+tions change. If there is a change only in view direction
+(such as a new camera position or pose), we just need to
+render the scene again using the Gaussian Splatting rasteri-
+zation pipeline, without the need to re-invoke our relighting
+pipeline.
+The above discussion works with directional lights, and
+we can also extend it to point lights and environment map
+light sources. To relight with a point light source centered
+at xt and center light intensity ˆLt, substitute into Eq. (11)
+ωit = (xt − µ)/||xt − µ|| and, Le(ωit) = ˆLt/||xt − µ||2
+where µ is the Gaussian center position and || · ||denotes
+Euclidean norm.
+To relight with an environment map, we employ a low-
+frequency approximation by sampling the environment map
+at a set of predefined lighting positionsxt. The correspond-
+ing light direction is given by ωit = ( xt − µ)/||xt − µ||,
+where the light intensity Le(ωit) is determined by the pixel
+value of the environment map, weighted by the solid angle
+associated with ωit.
+5. Training BiGS on OLA T data
+To construct relightable Gaussian primitives, we employ an
+inverse optimization method. Given a set of images in the
+format of One-Light-At-a-Time (OLAT) data as shown in
+Fig. 1 (Input OLAT Data), we search for the optimal con-
+figuration of each Gaussian primitive to best match the pro-
+vided input images.
+5.1. Model Supervision and Disambiguation
+Our method introduces the following optimizable parame-
+ters for each Gaussian primitive: Tdir, ρ, s, and Tind. These
+parameters are optimized alongside the original Gaussian
+Splatting parameters, including position µ, covariance Σ,
+and opacity o for each Gaussian.
+We supervise our model with two goals in mind: real-
+istic image synthesis under novel lighting conditions, and
+physically plausible intrinsic light decomposition. These
+two goals lead to two terms in our loss function: image
+reconstruction loss Lrec and regularization loss Lreg of the
+intrinsic light decomposition
+L = Lrec + Lreg, (12)
+For the reconstruction loss, we use the same term in
+Gaussian Splatting [12], Lrec = L1 + λD-SSIMLD-SSIM,
+L1, LD-SSIM are respectively the mean absolute error and
+SSIM loss, evaluated on the renderedΓ(I) and the reference
+image Γ(I ′) after applying the tone-mapping function Γ, as
+we are using HDR images for training our model. λD-SSIM
+is the weight for LD-SSIM.
+However, only Lrec does not guarantee that we obtain
+plausible outputs for each component in intrinsic light de-
+composition. Optimizing Eq. (6) without regularization
+might lead to unphotorealistic ambiguity on Tdir(ωi) and
+s(ωi, ωo) and unstable training. Therefore, we add the fol-
+lowing regularization terms that tackle the energy conser-
+vation of the scattering function and the non-negativity of
+light intensity:
+Lreg = λsLs + λ+L+ (13)
+We alleviate the ambiguity issue by using the energy
+conservation constraint in Eq. (5) as a penalty term.
+Ls = 1
+N
+Z
+S 2
+sωi (ωo) dωo − 1
+2
++
+, (14)
+where (·)+ = max {·, 0} refers to the ReLU function, and
+N is the number of Gaussians.
+During training, Ls is evaluated twice with different
+ωi, ωo: first by using the training OLAT light direction ωi
+and camera direction ωo associated with the training image;
+To help generalize the constraint to novel lights and views
+unseen during training, we also randomly sample a pair of
+5
+
+===== PDF PAGE 6 =====
+
+1 2 3 4 5 6
+1
+2
+6
+43
+5
+Figure 3. Point light relighting: The leftmost shows the six positions of the point light sources we use to illuminate a translucent DRAGON .
+The renderings of the model illuminated from each position are shown. D RAGON becomes brighter as the light gets nearer; please see the
+supplementary video.
+ωi, ωo to evaluate the loss with, then add up with the first
+evaluation.
+The second regularization we consider here is the non-
+negativity of light intensity. We explicitly constrain ρ be-
+tween 0 and 1 by using a Sigmoid function. For other
+lighting components, namely s, Tdir and Tind, we clamp the
+negative part after computing their values by max{·, 0} be-
+fore rendering the image. However, the clamping operation
+causes the gradients of the negative values to be zero, and
+therefore they do not get updated during the training loop.
+We use another loss term L+ to encourage the values to be
+non-negative:
+L+ = 1
+N
+
+Tdir(ωi)2
+− + Tind(ωi)2
+− + s(ωi, ωo)2
+−
+
+, (15)
+where (·)− = min{·, 0}. This term is evaluated in the same
+manner as Ls: on both training ωi, ωo and a pair of ran-
+domly sampled ωi, ωo per iteration.
+Another strategy we use in the optimization is the late
+activation of Tind. Tind in Eq. (11) is defined as a residual
+field that only represents the effects unable to be captured
+by other components, but the optimization could cause Tind
+dominating, representing most of the light transport effect.
+Therefore, we mitigate this problem by addingTind into op-
+timization at the late stage of the optimization (final 30k out
+of 100k iterations), during which the values of other com-
+ponents already stabilize.
+5.2. Data and Implementation Details
+Synthetic data. Our synthetic dataset is generated using 40
+different light sources and 48 different cameras, amount-
+ing to 1920 images. These lights and cameras are evenly
+placed on a hemisphere with the subject at the center. The
+images in our dataset are comprised of three parts: 1) 40
+different OLAT lighting conditions: only one of the light
+sources is turned on, and each camera generates an image
+under this OLAT condition, serving as the training set; 2)
+all light turned on: all the 40 lights are turned on simulta-
+neously. This partition provides a neutral lighting condition
+and is used to train the original Gaussian Splatting model to
+obtain a set of Gaussian primitives that serves as the initial
+values of our optimization loop; 3) 58 novel OLAT lighting
+conditions with one camera per OLAT on which we evalu-
+ate our algorithm.
+Captured data. We also evaluate our method using real-
+world OLAT data, which is captured with a light stage
+mounted with 216 global-shutter industrial cameras and 145
+programmable LED lights. For each subject, we utilize 88
+front-viewing LEDs to capture a total of 19,008 images,
+and 216 additional images with all lights on for extracting
+the foreground mask and obtaining the initialization of the
+training process. Examples of the images can be found in
+Fig. 4. The positions of the cameras and lights are calibrated
+such that they are in the same coordinate system. Figure 10
+shows the intrinsic decomposition and relighting results on
+the capture dataset.
+all light on one light at a time
+Figure 4. Example images of our capture OLAT dataset.
+Training. For simplicity of the training process, we use the
+all-light-turned-on part of our data to train a Gaussian Splat-
+ting model for initializing our training pipeline. We take the
+Gaussian Splat’s opacity, covariance, and positions as the
+initial values of the same quantities in our model, and the
+colors as the initial values of ρ. During training, the num-
+ber of Gaussians stays constant – no culling, merging, or
+splitting. This implies the training quality of our relightable
+pipeline is limited by the original Gaussian Splatting we
+start the training with. We will leave the exploration of a
+more systematic training scheme as future work. For train-
+ing the Gaussian Splat model, The implementation we use
+is SPLATFACTO provided in nerfstudio [22].
+6. Results
+We present experiments on relighting and novel view syn-
+thesis on synthetic and capture data. All experiments are
+conducted on a single NVIDIA A100 GPU. All models are
+6
+
+===== PDF PAGE 7 =====
+
+trained with 100k iterations on the OLAT data, taking 3
+hours to finish.
+We implemented a CUDA kernel for evaluating the
+spherical harmonics in Eqs. (8) and (10), and the rest of the
+relighting computation, i.e., Eq. (11) is in PyTorch. With the
+color computed, the rasterization is done via S PLATFACTO
+method in nerfstudio [22].
+Model size and runtime. Each bidirectional Gaussian prim-
+itive needs 1,089 optimizable parameters, amounting to
+4.254 KB memory consumption using 32-bit floating point
+number. This usually leads to a nearly 200 MB memory
+cost for a model of around 40,000 primitives. The runtime
+of our pipeline scales linearly with the number of Gaus-
+sian primitives. With our hardware, evaluating Eq. (11)
+takes on average 5–6ms for a model of around 40,000 prim-
+itives, dwarfed by the rasterization step which takes around
+19.5ms. For the run time and model size of each example
+used in our paper, please refer to Tab. 1.
+6.1. Relighting
+Our method applies to different surface and volumetric ma-
+terials. As shown in Fig. 9, our method gives plausible re-
+lighting and intrinsic lighting decomposition across various
+types of materials on different objects using a point light.
+The objects we tested include glossy surface-based ap-
+pearance such as METALBUNNY and IRIDESCENCE BALL;
+fuzzy material such as F URBALL and H AIRBALL ; translu-
+cent volume such as DRAGON . The method performs espe-
+cially well on modeling volumetric and fuzzy appearance.
+We refer the user to the video in the supplementary material
+for the results of intrinsic decomposition lit with different
+point light sources.
+Our method supports relighting an object using point
+light, directional light, and environment maps. In Fig. 3, the
+translucent DRAGON model is lit by a point light, rendered
+Env. Map Dir. Light
+Figure 5. Directional light and environment map relighting .
+The KNOB model is lit with a vertical directional light. The F UR-
+BALL model is lit using an environment map. Both are viewed
+from three different angles.
+Render
+w/
+w/o
+ Reference
+Figure 6. Ls preventing excessive value of s: without constraints,
+the optimization loop might make s nonphysically large and cause
+noisy blobs in the rendering. Adding Ls alleviates the problem by
+penalizing overly large s.
+from varying viewpoints. The point light is rotating around
+with varying distances to the object. The brightness of the
+model increases as the point light approaches it. In Fig. 5,
+the K NOB with both reflective surface and jade-like mate-
+rial is re-lit with a directional light shone vertically from
+the top, the reflection of the surface can be observed from
+the rendering. The F URBALL is lit by the environment map
+from two angles and produces consistent novel view syn-
+thesis results. Figure 10 demonstrates both our intrinsic de-
+composition and environment map relighting on a capture
+dataset. Figure 11 presents relighting results with more en-
+vironment maps. Please see the video in the supplementary
+material for more results.
+6.2. Ablation Study
+The Ls loss term is introduced to constrain the directional
+scattering s (Eq. (14)). The effect of Ls can be seen in
+Fig. 6: without Ls, the value of s is unchecked and could be
+very large. This means the amount of directionally scattered
+light can be many times that of the incoming light, leading
+to a nonphysical decomposition, and also noise in the direc-
+tional scattering component and the final rendering.
+Reference 1 Channel 3 Channels
+Figure 7. Number of channels in directional scattering : us-
+ing only 1 channel for directional scattering is not able to express
+blue-tinted reflection from the iridescent material when using 3
+channels.
+7
+
+===== PDF PAGE 8 =====
+
+Table 1. The runtime and model size of our examples, sorted by number of primitives. Our relighting step roughly scales linearly with
+the number of primitives, providing 40–50 fps of relighting and rendering. Each Gaussian primitive costs 1,089 optimizable parameters,
+amounting to a per-Gaussian 4.254 KB memory cost using 32-bit floating point numbers.
+Time (ms) Model Size
+Model Relight Rasterize Total Time # Primitives # Parameters Memory (MB)
+BUNNY METAL 1.75 19 .38 21 .13 16 693 18 178 677 69 .35
+DRAGON 3.71 20 .96 24 .67 31 252 34 033 428 129 .83
+SPOT 3.83 18 .52 22 .35 33 087 36 031 743 137 .45
+FURBALL SPECULAR 4.02 19 .23 23 .25 34 619 37 700 091 143 .82
+IRIDENSCENCE BALL 4.02 19 .20 23 .21 35 035 38 153 115 145 .54
+FURBALL DIFFUSE 5.11 19 .63 24 .74 44 441 48 306 249 184 .62
+KNOB 6.23 19 .25 25 .48 53 429 58 184 181 221 .96
+HAIR BALL 15.90 19 .30 35 .20 127 787 139 160 043 530 .85
+PLUSHY 19.31 17 .18 36 .49 153 467 167 125 563 637 .53
+The number of channels of s affects the specular high-
+light that our model is able to learn. Using a single channel
+only generates specular highlights of neutral color, whereas
+multiple-channel s supports highlights of different tones,
+such as the blue tint in IRIDESCENCE BALL in Fig. 7.
+6.3. Comparison
+We qualitatively compare our method against R3G by Gao
+et al. [4], and GaussianShader by Jiang et al. [11]. It is
+worth noting that both have different training setups from
+ours; we leverage OLAT datasets and they require only one
+environment map lighting during training. We train both of
+their methods using a neutral environment map, and relight
+with another environment map GEAR SHOP. Our model re-
+stores more volumetric light transport effects like the sub-
+surface scattering in D RAGON and preserves the details of
+the fur in FURBALL that can be seen in Fig. 8.
+Ours GaussianShader R3GReference
+Figure 8. Qualitative comparison with R3G [4] and Gaussian-
+Shader [11] : our model preserves the details of the fur in F UR-
+BALL and capture subsurface scattering effect in DRAGON .
+7. Conclusion
+We present a method that enables image synthesis under
+novel view and lighting conditions of objects represented
+by Gaussian Splats. Our method decomposes the appear-
+ances of the Gaussian primitives into intrinsic components
+represented by spherical harmonics. Our model is able
+to generate spherical harmonics coefficients for each
+Gaussian primitive that are compatible with the Gaussian
+rasterization pipeline, enabling real-time relighting and
+novel view synthesis performance. We test our method
+over OLAT datasets of a variety of materials, showcasing
+the versatile modeling capability for various appearances.
+Limitations and future work . Our method has some lim-
+itations that can be improved in the future. Even though
+we propose a few strategies to reduce the ambiguity of dif-
+ferent lighting components and increase the stability of the
+training, there are still cases where the intrinsic decompo-
+sition does not yield satisfactory results, such as the direc-
+tional scattering component of S POT in Fig. 9. To repre-
+sent different lighting components in our method, we use
+spherical harmonics, which are an inherently low-frequency
+representation. This makes our method struggle to ac-
+curately capture some high-frequency light transport ef-
+fects, such as hard shadow. We believe there are mul-
+tiple promising directions to improve: inspiration can be
+taken from prior works from the real-time rendering com-
+munity, for example, choices of basis functions for repre-
+senting all-frequency light transport effects [17, 24, 29]; al-
+ternatively, one might condition lighting components on the
+positions and the opacities of other Gaussian primitives in
+the scene. There are also many possibilities to parameter-
+ize the scattering functions or incorporate material models
+to enable more robust modeling of certain light transport
+effects.
+References
+[1] Jonathan T. Barron, Ben Mildenhall, Dor Verbin, Pratul P.
+Srinivasan, and Peter Hedman. Mip-NeRF 360: Unbounded
+Anti-Aliased Neural Radiance Fields. In 2022 IEEE/CVF
+Conference on Computer Vision and Pattern Recognition
+8
+
+===== PDF PAGE 9 =====
+
+Reference RenderDiffuse Scat. DirectDirectional Scat. Indirect
+Scene
+DRAGONIRIDESCENCEBALLMETALBUNNYSPOTHAIRBALLFURDIFFUSE FURSPECULAR
+Environment Map
+PSNR: 26.79
+PSNR: 32.53
+PSNR: 27.08
+PSNR: 25.90
+PSNR: 28.74
+PSNR: 27.11
+PSNR: 27.88
+Figure 9. Intrinsic decomposition and relighting. We visualize the intrinsic decomposition components given a novel point light, and
+relighting under environment maps. From left to right: the scene setups including novel point light positions and camera poses (unseen
+during training); diffuse scattering; directional scattering; direct transport; indirect transport; the reference images; our renders with PSNR
+between the references and renders; two renderings under two distinct environment maps.
+Diffuse 
+Scattering
+Directional 
+Scattering Direct Light Indirect Light Render Environment Map Relighting
+Figure 10. Capture data result. We test our method on the PLUSHY OLAT data, and perform intrinsic decomposition under a novel point
+light source, and relight the PLUSHY with three environment maps, rendering from three distinct viewpoints.
+(CVPR), pages 5460–5469, New Orleans, LA, USA, 2022.
+IEEE. 2
+[2] Yuxiang Cai, Jiaxiong Qiu, Zhong Li, and Bo Ren.
+NeuralTO: Neural Reconstruction and View Synthesis of
+Translucent Objects. ACM Trans. Graph., 43(4):50:1–50:14,
+2024. 2
+[3] Jorge Condor, Sebastien Speierer, Lukas Bode, Aljaz Bozic,
+Simon Green, Piotr Didyk, and Adrian Jarabo. V olumetric
+9
+
+===== PDF PAGE 10 =====
+
+Figure 11. Relighting with environment maps.
+Primitives for Modeling and Rendering Scattering and Emis-
+sive Media, 2024. arXiv:2405.15425 [cs]. 2
+[4] Jian Gao, Chun Gu, Youtian Lin, Hao Zhu, Xun Cao, Li
+Zhang, and Yao Yao. Relightable 3D Gaussian: Real-time
+Point Cloud Relighting with BRDF Decomposition and Ray
+Tracing, 2023. arXiv:2311.16043 [cs]. 1, 2, 8
+[5] Wenhang Ge, Tao Hu, Haoyu Zhao, Shu Liu, and Ying-Cong
+Chen. Ref-NeuS: Ambiguity-Reduced Neural Implicit Sur-
+face Learning for Multi-View Reconstruction with Reflec-
+tion. pages 4251–4260, 2023. 2
+[6] Antoine Gu ´edon and Vincent Lepetit. SuGaR: Surface-
+Aligned Gaussian Splatting for Efficient 3D Mesh Re-
+construction and High-Quality Mesh Rendering, 2023.
+arXiv:2311.12775 [cs]. 2
+[7] Yumeng He, Yunbo Wang, and Xiaokang Yang. GS-Phong:
+Meta-Learned 3D Gaussians for Relightable Novel View
+Synthesis, 2024. arXiv:2405.20791 [cs]. 2
+[8] Eric Heitz, Jonathan Dupuy, Cyril Crassin, and Carsten
+Dachsbacher. The SGGX microflake distribution. ACM
+Transactions on Graphics, 34(4):48:1–48:11, 2015. 2
+[9] Binbin Huang, Zehao Yu, Anpei Chen, Andreas Geiger, and
+Shenghua Gao. 2D Gaussian Splatting for Geometrically Ac-
+curate Radiance Fields, 2024. arXiv:2403.17888 [cs]. 2
+[10] Jinseo Jeong, Junseo Koo, Qimeng Zhang, and Gunhee Kim.
+ESR-NeRF: Emissive Source Reconstruction Using LDR
+Multi-view Images, 2024. arXiv:2404.15707 [cs]. 2
+[11] Yingwenqi Jiang, Jiadong Tu, Yuan Liu, Xifeng Gao, Xiaox-
+iao Long, Wenping Wang, and Yuexin Ma. GaussianShader:
+3D Gaussian Splatting with Shading Functions for Reflective
+Surfaces, 2023. arXiv:2311.17977 [cs]. 1, 2, 8
+[12] Bernhard Kerbl, Georgios Kopanas, Thomas Leimkuehler,
+and George Drettakis. 3D Gaussian Splatting for Real-Time
+Radiance Field Rendering. ACM Transactions on Graphics,
+42(4):139:1–139:14, 2023. 1, 3, 5
+[13] Jaakko Lehtinen. A framework for precomputed and cap-
+tured light transport. ACM Trans. Graph., 26(4):13–es, 2007.
+4
+[14] Yuan Liu, Peng Wang, Cheng Lin, Xiaoxiao Long, Jiepeng
+Wang, Lingjie Liu, Taku Komura, and Wenping Wang.
+NeRO: Neural Geometry and BRDF Reconstruction of Re-
+10
+
+===== PDF PAGE 11 =====
+
+flective Objects from Multiview Images. ACM Transactions
+on Graphics, 42(4):1–22, 2023. 2
+[15] Linjie Lyu, Ayush Tewari, Thomas Leimkuehler, Marc
+Habermann, and Christian Theobalt. Neural Radiance Trans-
+fer Fields for Relightable Novel-view Synthesis with Global
+Illumination, 2022. arXiv:2207.13607 [cs]. 2
+[16] Ben Mildenhall, Pratul P. Srinivasan, Matthew Tancik,
+Jonathan T. Barron, Ravi Ramamoorthi, and Ren Ng. NeRF:
+Representing Scenes as Neural Radiance Fields for View
+Synthesis. In ECCV, 2020. 2
+[17] Ren Ng, Ravi Ramamoorthi, and Pat Hanrahan. Triple
+product wavelet integrals for all-frequency relighting. ACM
+Transactions on Graphics, 23(3):477–487, 2004. 3, 8
+[18] Shunsuke Saito, Gabriel Schwartz, Tomas Simon, Junxuan
+Li, and Giljoo Nam. Relightable Gaussian Codec Avatars,
+2023. arXiv:2312.03704 [cs]. 2
+[19] Kripasindhu Sarkar, Marcel C. B ¨uhler, Gengyan Li, Daoye
+Wang, Delio Vicini, J ´er´emy Riviere, Yinda Zhang, Sergio
+Orts-Escolano, Paulo Gotardo, Thabo Beeler, and Abhimi-
+tra Meka. LitNeRF: Intrinsic Radiance Decomposition for
+High-Quality View Synthesis and Relighting of Faces. In
+SIGGRAPH Asia 2023 Conference Papers, pages 1–11, Syd-
+ney NSW Australia, 2023. ACM. 2, 3, 4
+[20] Peter-Pike Sloan, Jan Kautz, and John Snyder. Precom-
+puted radiance transfer for real-time rendering in dynamic,
+low-frequency lighting environments. ACM Transactions on
+Graphics, 21(3):527–536, 2002. 3, 4
+[21] Pratul P. Srinivasan, Boyang Deng, Xiuming Zhang,
+Matthew Tancik, Ben Mildenhall, and Jonathan T. Barron.
+NeRV: Neural Reflectance and Visibility Fields for Relight-
+ing and View Synthesis, 2020. arXiv:2012.03927 [cs]. 2
+[22] Matthew Tancik, Ethan Weber, Evonne Ng, Ruilong Li,
+Brent Yi, Terrance Wang, Alexander Kristoffersen, Jake
+Austin, Kamyar Salahi, Abhik Ahuja, David Mcallister,
+Justin Kerr, and Angjoo Kanazawa. Nerfstudio: A Modu-
+lar Framework for Neural Radiance Field Development. In
+ACM SIGGRAPH 2023 Conference Proceedings , pages 1–
+12, New York, NY , USA, 2023. Association for Computing
+Machinery. 6, 7
+[23] Marco Toschi, Riccardo De Matteo, Riccardo Spezialetti,
+Daniele De Gregorio, Luigi Di Stefano, and Samuele Salti.
+ReLight My NeRF: A Dataset for Novel View Synthesis
+and Relighting of Real World Objects. In 2023 IEEE/CVF
+Conference on Computer Vision and Pattern Recognition
+(CVPR), pages 20762–20772, Vancouver, BC, Canada,
+2023. IEEE. 2
+[24] Yu-Ting Tsai and Zen-Chung Shih. All-frequency precom-
+puted radiance transfer using spherical radial basis functions
+and clustered tensor approximation. ACM Transactions on
+Graphics, 25(3):967–976, 2006. 8
+[25] Dor Verbin, Peter Hedman, Ben Mildenhall, Todd Zickler,
+Jonathan T. Barron, and Pratul P. Srinivasan. Ref-NeRF:
+Structured View-Dependent Appearance for Neural Radi-
+ance Fields, 2021. arXiv:2112.03907 [cs]. 2
+[26] Dongqing Wang, Tong Zhang, and Sabine S ¨usstrunk.
+NEMTO: Neural Environment Matting for Novel View and
+Relighting Synthesis of Transparent Objects. In 2023
+IEEE/CVF International Conference on Computer Vision
+(ICCV), pages 317–327, Paris, France, 2023. IEEE. 2
+[27] Peng Wang, Lingjie Liu, Yuan Liu, Christian Theobalt, Taku
+Komura, and Wenping Wang. NeuS: Learning Neural Im-
+plicit Surfaces by V olume Rendering for Multi-view Recon-
+struction. In Advances in Neural Information Processing
+Systems, pages 27171–27183. Curran Associates, Inc., 2021.
+2
+[28] Yingyan Xu, Gaspard Zoss, Prashanth Chandran, Markus
+Gross, Derek Bradley, and Paulo Gotardo. ReNeRF: Re-
+lightable Neural Radiance Fields with Nearfield Lighting.
+2023. 2
+[29] Zilin Xu, Zheng Zeng, Lifan Wu, Lu Wang, and Ling-Qi
+Yan. Lightweight Neural Basis Functions for All-Frequency
+Shading. In SIGGRAPH Asia 2022 Conference Papers ,
+pages 1–9, Daegu Republic of Korea, 2022. ACM. 8
+[30] Lior Yariv, Jiatao Gu, Yoni Kasten, and Yaron Lip-
+man. V olume Rendering of Neural Implicit Surfaces, 2021.
+arXiv:2106.12052 [cs]. 2
+[31] Lior Yariv, Peter Hedman, Christian Reiser, Dor Verbin,
+Pratul P. Srinivasan, Richard Szeliski, Jonathan T. Barron,
+and Ben Mildenhall. BakedSDF: Meshing Neural SDFs for
+Real-Time View Synthesis. In ACM SIGGRAPH 2023 Con-
+ference Proceedings, pages 1–9, New York, NY , USA, 2023.
+Association for Computing Machinery. 2
+[32] Hong-Xing Yu, Michelle Guo, Alireza Fathi, Yen-Yu Chang,
+Eric Ryan Chan, Ruohan Gao, Thomas Funkhouser, and Ji-
+ajun Wu. Learning Object-Centric Neural Scattering Func-
+tions for Free-Viewpoint Relighting and Scene Composition,
+2023. arXiv:2303.06138 [cs]. 2
+[33] Chong Zeng, Guojun Chen, Yue Dong, Pieter Peers, Hongzhi
+Wu, and Xin Tong. Relighting Neural Radiance Fields with
+Shadow and Highlight Hints. In ACM SIGGRAPH 2023
+Conference Proceedings, pages 1–11, New York, NY , USA,
+2023. Association for Computing Machinery. 2
+[34] Xiuming Zhang, Pratul P. Srinivasan, Boyang Deng, Paul
+Debevec, William T. Freeman, and Jonathan T. Barron. NeR-
+Factor: Neural Factorization of Shape and Reflectance Under
+an Unknown Illumination. ACM Transactions on Graphics,
+40(6):1–18, 2021. arXiv:2106.01970 [cs]. 2
+[35] Youjia Zhang, Teng Xu, Junqing Yu, Yuteng Ye, Yanqing
+Jing, Junle Wang, Jingyi Yu, and Wei Yang. NeMF: In-
+verse V olume Rendering with Neural Microflake Field. In
+2023 IEEE/CVF International Conference on Computer Vi-
+sion (ICCV), pages 22862–22872, Paris, France, 2023. IEEE.
+2
+[36] Quan Zheng, Gurprit Singh, and Hans-peter Seidel. Neu-
+ral Relightable Participating Media Rendering. In Advances
+in Neural Information Processing Systems , pages 15203–
+15215. Curran Associates, Inc., 2021. 2
+[37] Yang Zhou, Songyin Wu, and Ling-Qi Yan. Unified Gaus-
+sian Primitives for Scene Representation and Rendering,
+2024. arXiv:2406.09733 [cs]. 2
+[38] Shizhan Zhu, Shunsuke Saito, Aljaz Bozic, Carlos Aliaga,
+Trevor Darrell, and Christoph Lassner. Neural Relighting
+with Subsurface Scattering by Learning the Radiance Trans-
+fer Gradient, 2023. arXiv:2306.09322 [cs]. 2
+11
+
+===== PDF PAGE 12 =====
+
+BiGS: Bidirectional Gaussian Primitives for Relightable 3D Gaussian Splatting
+Supplementary Material
+A. Reciprocity of s
+We represents using bidirectional spherical harmonics as in
+Eq. (9). We intend to prove ifcij = cji, then s is reciprocal,
+mathematically, s(ωi, ωo) = s(ωo, ωi). We rewrite Eq. (9)
+by merging summation terms of index (i, j) and (j, i), hav-
+ing
+s(ωi, ωo) =
+nX
+i=1
+nX
+j=i+1
+[cijyi(ωi)yj(ωo) + cjiyj(ωi)yi(ωo)]
++
+nX
+i=1
+ciiyi(ωi)yi(ωo)
+The second summation is the same for s(ωi, ωo)
+and s(ωo, ωi). To equate the first summation, we
+need to have cijyi(ωi)yj(ωo) + cjiyj(ωi)yi(ωo) equal to
+cjiyj(ωo)yi(ωi) + cijyj(ωo)yi(ωi). Then cij = cji gives
+us the following:
+cijyi(ωi)yj(ωo) + cjiyj(ωi)yi(ωo)
+=cjiyi(ωi)yj(ωo) + cijyi(ωi)yj(ωo)
+=cjiyj(ωo)yi(ωi) + cijyj(ωo)yi(ωi).
+□
+1

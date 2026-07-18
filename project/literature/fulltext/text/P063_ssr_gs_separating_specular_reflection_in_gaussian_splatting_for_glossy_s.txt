@@ -1,0 +1,868 @@
+
+
+===== PDF PAGE 1 =====
+
+SSR-GS: Separating Specular Reflection in
+Gaussian Splatting for Glossy Surface
+Reconstruction
+Ningjing Fan1 and Yiqun Wang1∗
+Chongqing University, Choingqing, China
+Abstract.In recent years, 3D Gaussian splatting (3DGS) has achieved
+remarkable progress in novel view synthesis. However, accurately recon-
+structingglossysurfacesundercomplexilluminationremainschallenging,
+particularly in scenes with strong specular reflections and multi-surface
+interreflections. To address this issue, we propose SSR-GS, a specular
+reflection modeling framework for glossy surface reconstruction. Specif-
+ically, we introduce a prefiltered Mip-Cubemap to model direct spec-
+ular reflections efficiently, and propose an IndiASG module to capture
+indirect specular reflections. Furthermore, we design Visual Geometry
+Priors (VGP) that couple a reflection-aware visual prior via a reflection
+score (RS) to downweight the photometric loss contribution of reflection-
+dominated regions, with geometry priors derived from VGGT, including
+progressively decayed depth supervision and transformed normal con-
+straints.Extensiveexperimentsonbothsyntheticandreal-worlddatasets
+demonstrate that SSR-GS achieves state-of-the-art performance in glossy
+surface reconstruction.
+Keywords:Gaussian Splatting·Specular Reflection·Surface Recon-
+struction
+1 Introduction
+Accurate surface reconstruction from multi-view images remains a long-standing
+challengeincomputervisionandgraphics,withapplicationsspanninganimation,
+robotics, AR/VR, and autonomous driving. Neural Radiance Fields (NeRF) [24]
+have recently achieved impressive fidelity [8,22,28], but their dense neural rep-
+resentation incurs high computational costs and long training times. To address
+these limitations, 3D Gaussian Splatting (3DGS) [18] models scenes using ex-
+plicit 3D Gaussian primitives, enabling real-time rendering with high-quality
+view synthesis, thus offering a practical alternative for diverse applications.
+Although 3DGS enables real-time, high-quality novel view synthesis, it is
+primarily rendering-oriented and suffers from limited surface reconstruction ac-
+curacy due to the unstructured Gaussians and reliance on image reconstruction
+loss, which can lead to geometric deviation. Recent works have tried to improve
+geometric fidelity, such as SuGaR [11], 2DGS [12], GOF [40], and PGSR [2];
+arXiv:2603.05152v1  [cs.CV]  5 Mar 2026
+
+===== PDF PAGE 2 =====
+
+2 Ningjing Fan and Yiqun Wang
+GT Ours Ref-Gaussian Ref-GS PGSR GOF
+CD 0.067 0.260 0.072 0.124 0.109
+Fig. 1:Surface reconstruction results on toaster. CD denotes the Chamfer distance.
+and to enhance specular modeling, e.g., Spec-Gaussian [36], 3DGS-DR [19], Ref-
+GS [42], and Ref-Gaussian [37]. However, existing methods still struggle to faith-
+fully reconstruct glossy surfaces with strong specular reflections (Fig. 1). In such
+cases, reflected radiance is often imperfectly separated from the diffuse compo-
+nent, which can cause light leakage and ultimately lead to geometric artifacts
+such as surface collapse in highly reflective regions.
+In this work, we proposeSSR-GS, a framework for separating specular re-
+flection in Gaussian splatting for high-fidelity glossy surface reconstruction. We
+decouple diffuse and specular components: the diffuse term is integrated via vol-
+umetric compositing along the ray, while the specular term is factorized into
+a material component (via volumetric blending) and incident illumination es-
+timated from physically based surface rendering. Specular reflection is further
+decomposed into direct and indirect components: direct reflection is computed
+using a Mip-Cubemap with view-consistent environment sampling, and indirect
+reflection is modeled by the proposed IndiASG to capture complex multi-bounce
+effects while remaining separated from the diffuse term. To enhance geomet-
+ric fidelity and cross-view consistency, we incorporate Visual Geometry Priors
+(VGP), coupling a visual prior (VP) with geometry priors (GP). The VP, im-
+plemented via the reflection score (RS), suppresses reflection-dominated regions,
+while the GP applies VGGT-inferred depth and transformed normal constraints
+to regularize geometry, enabling more stable optimization and higher-quality
+reconstruction under complex reflections.
+Our main contributions are:
+– Mip-Cubemapenvironmentrepresentation:WeproposeaMip-Cubemap
+environment representation for modeling direct specular reflections, enabling
+multi-scale environment sampling and more accurate roughness-aware reflec-
+tion rendering.
+– IndiASG for indirect specular reflection modeling:We identify that
+inadequate modeling of indirect specular reflections can destabilize geome-
+try estimation. Based on this insight, we propose IndiASG, which explicitly
+modelsindirectspecularreflectionstoimprovegeometricstabilityandenable
+Gaussians to better capture multi-view consistent geometry.
+
+===== PDF PAGE 3 =====
+
+SSR-GS 3
+– Visual Geometry Priors (VGP):We propose visual geometry priors that
+couple a visual prior reflection score (RS) with geometry priors inferred by
+VGGT, which work synergistically to constrain and stabilize geometry.
+2 Related Works
+2.1 Surface Reconstruction via Neural Rendering
+NeRF [24] pioneered volumetric scene modeling in neural rendering, inspir-
+ing subsequent geometry-aware extensions such as signed distance fields (e.g.,
+NeuS [31] and its variants [6,8,32,33]), occupancy-based formulations [25], and
+reflective surface handling [5,21,22,27].
+With the advent of 3D Gaussian Splatting (3DGS) [18], explicit 3D Gaussian
+primitiveshavebeenexploredforsurfacereconstruction.However,duetothedis-
+crete and unstructured nature of Gaussians, accurate surface extraction remains
+challenging. Methods such as SuGaR [11] introduce regularization terms to con-
+strain Gaussians to surfaces, followed by Poisson reconstruction [17]. NeuSG [3],
+GSDF [39], and 3DGSR [23] optimize SDFs jointly with Gaussian models, but
+neural optimization is computationally expensive. 2DGS [12] employs 2D Gaus-
+sianprimitivesandTSDFfusion[13]forsurfaceextraction.GOF[40]extractsge-
+ometry from Gaussian opacity fields without Poisson or TSDF fusion. PGSR [2]
+leverages unbiased depth rendering and integrates single- and multi-view geome-
+try through regularization for accurate reconstruction. GausSurf [30] further in-
+corporates multi-view constraints and normal priors [38] to improve quality while
+reducing computation. MILo [10] introduces a differentiable Gaussian Splatting
+framework that extracts meshes directly during training, bridging volumetric
+and surface representations for accurate and lightweight surface reconstruction.
+Despite these advances in surface extraction and geometric regularization, exist-
+ing methods primarily focus on general scene reconstruction and do not explicitly
+address the challenges posed by glossy surfaces.
+2.2 Modeling Glossy Reflections
+GaussianShader [14] enhances 3DGS rendering of reflective surfaces through
+a simplified shading function with reliable normal estimation. 3iGS [26] im-
+proves the view-dependent specular quality by factorizing a continuous illu-
+mination field and optimizing per-Gaussian BRDF features. Relightable 3D
+Gaussians [7] enables physically based relighting by jointly optimizing per-point
+normals, BRDFs, and incident lighting through differentiable rendering. Spec-
+Gaussian [36] replaces SH-based colors with an anisotropic spherical Gaussian
+(ASG) appearance field, enabling improved modeling of high-frequency and
+anisotropic view-dependent specular effects. EnvGS [34] models complex view-
+dependent reflections by introducing environment Gaussian primitives jointly
+optimized with scene Gaussians, rendered efficiently via GPU ray tracing. Ref-
+GS [42] integrates deferred rendering and directional encoding, reducing view-
+dependent ambiguities and introducing a spherical Mip-Grid to capture surface
+
+===== PDF PAGE 4 =====
+
+4 Ningjing Fan and Yiqun Wang
+roughness. Ref-Gaussian [37] enables real-time reconstruction of reflective ob-
+jects with inter-reflection via physically based deferred rendering and Gaussian-
+grounded inter-reflection modeling. IRGS [9] models inter-reflections in inverse
+rendering via differentiable 2D Gaussian ray tracing and Monte Carlo optimiza-
+tion for indirect lighting estimation. GlossyGS [20] and MaterialRefGS [41] ad-
+dressgeometry–materialambiguityinreflectivescenesthroughmicrofacetpriors,
+multi-view consistent material inference, and environment modeling. GOGS [35]
+applies physics-based Gaussian surfels with geometric priors and refined specular
+modeling for high-fidelity glossy object reconstruction and relighting. Overall,
+these works progressively improve the modeling of view-dependent and reflective
+effects, ranging from enhanced shading functions to physically grounded inverse
+rendering and environment-aware illumination representations. However, accu-
+rately reconstructing geometry under strong specularities and complex lighting
+remains challenging, as reflected radiance can interfere with surface estimation
+and cause geometric artifacts. Our method mitigates this by improving the sep-
+aration of specular reflections and stabilizing geometry optimization, preventing
+reflected structures from being baked into the reconstructed surface.
+3 Preliminary
+3.1 3D Gaussian Splatting (3DGS)
+3D Gaussian splatting [18] models a scene using a collection of 3D Gaussian
+primitives. Each Gaussian is characterized by a centerµ∈R3, a covarianceΣ∈
+R3×3, an opacity scalarα, and view-dependent color coefficientsc(represented
+via spherical harmonics). The spatial contribution of a Gaussian is defined as:
+G(x) = exp
+
+− 1
+2 (x−µ) T Σ−1(x−µ)
+
+. (1)
+Rendering is performed via splatting and point-basedα-blending. For a pixel,
+the accumulated colorCis computed by traversingKdepth-sorted Gaussians
+overlapping the ray:
+C=
+KX
+k=1
+ck αk G′
+k
+k−1Y
+j=1
+ 
+1−α j G′
+j
+
+, (2)
+whereG ′ represents the projected 2D Gaussian on the image plane.
+3.2 Physically Based Rendering
+Physically based rendering (PBR) models light transport according to physical
+principles. The outgoing radiance is described by the rendering equation [15]:
+Lo(x, ωo) =Le(x, ωo) +
+Z
+Ω
+fr(x, ωi, ωo)Li(x, ωi)(n·ω i)dω i. (3)
+
+===== PDF PAGE 5 =====
+
+SSR-GS 5
+We adopt a Cook–Torrance microfacet BRDF [4] with a Disney-style energy-
+conserving formulation [1], decomposing the BRDF into diffuse and specular
+components:
+fdiff (x, ωi, ωo) = (1−F(ωi,h))(1−m) calbedo
+π , (4)
+fspec(x, ωi, ωo) = D(r,n,h)F(ω i,h)G(ω i, ωo,h)
+4(n·ω i)(n·ω o) . (5)
+whereF(ω i,h)is the Fresnel term, for which the Schlick approximation is em-
+ployed:
+F(ω i,h)≈F 0 + (1−F 0)(1−ω i ·h) 5, (6)
+whereF 0 denotes the Fresnel reflectance at normal incidence;mis the metalness;
+calbedo is the diffuse albedo color;h= ωi+ωo
+∥ωi+ωo∥ is the half-vector;ris the rough-
+ness;D(r,n,h)is the normal distribution function;G(ω i, ωo,h)is the geometry
+attenuation term.
+Specular reflection can be factorized into a material-dependent termMspec
+and a lighting-dependent termIspec [16]:
+Lspec
+o (x, ωo)≈
+Z
+Ω
+F G
+4(n·ω o) dωi
+| {z }
+Mspec
+·
+Z
+Ω
+Li(ωi)D(ω i)dω i
+| {z }
+Ispec
+. (7)
+4 Method
+Our framework builds upon a physically based rendering formulation with ex-
+plicitspecularmodeling.WefirstpresenttheoverallframeworkinSec.4.1.Direct
+and indirect specular reflections are modeled using a Mip-Cubemap (Sec. 4.2)
+and IndiASG (Sec. 4.3), respectively. To enhance geometric stability in reflective
+regions, we incorporate Visual Geometry Priors (VGP) (Sec. 4.4). The overall
+pipeline is shown in Fig. 2.
+4.1 Overview
+Each Gaussian is endowed with physically meaningful material parameters: the
+Fresnel reflectance at normal incidencef0 ∈R 3 and a diffuse componentcdiff ∈R 3.
+Through volumetric rendering (Eq. 2), we obtain pixel-wiseF0 andC diff, where
+Cdiff corresponds to the diffuse BRDF term(1−m)calbedo
+π in Eq. 4. The Fresnel
+termFis computed via Eq. 6, and the final radianceLrgb is given by:
+Lrgb =L dif f+L spec,
+Ldif f= (1−F)C diff, L spec =M spec
+ 
+(1−w vis)L direct
+spec +w vis Lindi
+spec
+
+,
+(8)
+whereL direct
+spec andL indi
+spec denote the direct and indirect specular radiance terms
+described in Sec. 4.2 and Sec. 4.3, respectively.wvis denotes the visibility weight
+obtained via ray tracing on the mesh reconstructed, which blends direct and
+indirect specular contributions.M spec is a specular material-dependent term
+computed via Eq. 7.
+
+===== PDF PAGE 6 =====
+
+6 Ningjing Fan and Yiqun Wang
+Raste-rizerSurfaceRender
+Mip-Cubemap
+M_spec
+3DGS
+indirect
+direct
+Frenel
+G
+Geometry Priors
+normalalphadepth
+PEIDEspec_res𝐹!𝐚,𝜆,𝜇IndiASG
+Physically baseddeferred rendering specular
+rendering
+meshRay Tracervis
+RefView 1
+View 2View M…
+Visual Prior RS
+GT
+ℒ"#$
+Eq. 16
+Eq. 15
+𝐹%
+alpha
+roughness𝐶&'((
+normaldepth
+ℓ!!"#"	$
+ℓ%
+……
+roughness0.01.0
+ℓ!!"#"	$
+ℓ%
+……
+roughness0.01.0
+TSDF
+Fig. 2:An overview of our SSR-GS pipeline. We rasterize 3D Gaussians to obtain
+surface buffers including normals, depth, opacity, diffuse componentCdiff, roughness,
+F0, and alpha, and supervise them with geometry priors (GP). After rasterization,
+we extract a mesh via TSDF fusion and perform mesh-based ray tracing to estimate
+visibilityw vis. Direct specular reflection is queried from a Mip-Cubemap environment
+map, while indirect specular reflection is modeled by IndiASG. Finally, we apply phys-
+ically based deferred rendering (Eq. 8) to produce the rendered image. We additionally
+compute the visual prior (VP) (reflection score) and use it to down-weight reflection-
+dominated pixels in the photometric loss for stable geometry initialization.
+4.2 Mip-Cubemap for Direct Specular Reflection
+We approximate direct specular reflection using a roughness-aware environment
+map query, avoiding the costly hemispherical integration in the rendering equa-
+tion. Specifically, we introduce a physically motivated normal distribution func-
+tion (NDF) prefilter approximation, which reduces the original integral to a
+single Mip-Cubemap lookup. We query the direct specular reflection from the
+environment map using a roughness-aware mipmap hierarchy{ℓ0, . . . , ℓLmax−1},
+whereL max denotes the total number of mip levels in the environment map.
+Higher mip levels correspond to progressively blurrier representations, modeling
+broader specular lobes induced by surface roughness. The mip levelℓis deter-
+mined by the surface roughnessras
+ℓ=r 2 ·(L max −1). (9)
+Direct specular reflection is then obtained via trilinear sampling of the environ-
+ment map over direction and mip level:
+Ldirect
+spec =E trilinear(ωr, ℓ) (10)
+whereEdenotes the environment map andE trilinear(ωr, ℓ)queries it at reflec-
+tion directionω r and mip levelℓ(bilinear filtering within each level and linear
+
+===== PDF PAGE 7 =====
+
+SSR-GS 7
+interpolation across adjacent levels). Mipmap prefiltering implicitly accounts for
+roughness-dependent lobe shaping, avoiding explicit angular integration.
+Our Mip-Cubemap differs from the cubemap in 3DGS-DR [19] and the
+Sph-Mip in Ref-GS [42] in both representation and filtering. 3DGS-DR uses
+a standard cubemap without roughness-aware mip selection, whereas we build
+a mipmap hierarchy and choose mip levels based on roughness (Eq. 9) for pre-
+filtered specular sampling. Compared with the spherical parameterization in Ref-
+GS, our cubemap avoids projection distortion and naturally supports mip-based
+filtering. Ablations in Sec. 6.3 validate this design.
+4.3 IndiASG for Indirect Specular Reflection
+To address the challenge of inaccurate geometry caused by multi-surface indirect
+illumination, we propose IndiASG, a compact, learning-based local light field
+representation for indirect specular reflection. IndiASG models the reflection
+using a fixed set of anisotropic spherical Gaussian lobes, with a neural predictor
+FΘ estimating the per-lobe radiometric parameters from a surface point and a
+reflection direction. This design enables physically consistent indirect specular
+modeling while maintaining accurate surface reconstruction.
+At each surface point, indirect specular reflection is modeled as the sum
+ofN lobe = 33anisotropic spherical Gaussian lobes over the upper hemisphere,
+i.e., the indirect specular illumination is represented as a superposition of these
+lobes. Formally, each lobejis defined by(aj, λj, µj,ω j,ω λ
+j ,ω µ
+j ), wherea j ∈R 3
+denotes RGB amplitude,λ j andµ j control Gaussian sharpness alongω λ
+j and
+ωµ
+j, respectively, and(ωj,ω λ
+j ,ω µ
+j )are precomputed unit vectors forming an or-
+thonormal frame in tangent space. The set ofω j follows a fixed hierarchical
+layout: one lobe at the zenithω0 = (0,0,1),and four concentric rings at polar
+anglesθ ℓ = ℓ π
+8 , ℓ= 1, . . . ,4,each containing eight evenly spaced azimuthal
+directionsϕ k = 2πk
+8 , k= 0, . . . ,7(Fig. 2), with(ω λ
+j ,ω µ
+j )obtained via or-
+thonormal completion ofωj in tangent space.
+Given the predicted radiometric parameters(aj, λj, µj)and the precomputed
+geometric frame(ω j,ω λ
+j ,ω µ
+j ), the indirect specular reflection in a reflection di-
+rectionω r is:
+Lindi
+spec(ωr) =
+NlobeX
+j=1
+aj max(0, ωr ·ω j) exp
+ 
+−λj (ωr ·ω λ
+j )2 −µ j (ωr ·ω µ
+j )2
+, (11)
+wheremax(0, ωr ·ω j)enforces a hemisphere constraint. The exponential term
+models anisotropic angular falloff in the local tangent frame defined byωλ
+j and
+ωµ
+j, withλ j andµ j controlling the sharpness along the two principal axes.
+We predict the per-lobe parameters via a learned mapping
+FΘ : (p,ωr, r, Cres)7→(a j, λj, µj), (12)
+wherepandω r are encoded with multi-frequency positional encoding (PE) and
+integrated directional encoding (IDE) [27], respectively;rdenotes the surface
+
+===== PDF PAGE 8 =====
+
+8 Ningjing Fan and Yiqun Wang
+roughness; andC res denotes the residual specular signal. The indirect specular
+radianceL indi
+spec is then evaluated via Eq. (11).
+4.4 Visual Geometry Priors (VGP)
+Visual Prior (VP): Reflection Score (RS)We take inspiration from Ref-
+NeuS [8] by employing a reflection score (RS) to identify regions with high multi-
+viewvariance.Byattenuatingthephotometricoptimizationgradientsinspecular
+reflection regions, we reduce the adverse influence of view-dependent appearance
+variations on geometry updates, thereby ensuring stable surface reconstruction.
+Multi-view Visibility and OcclusionGiven a reference imageI ref and its ren-
+dered depth mapD ref, we back-project each pixeluto a 3D surface pointp
+in world coordinates. Letrd(u)denote the ray direction in camera coordinates.
+The inverse projectionπ−1 is formulated as:
+p=π −1(u, Dref (u)) =R⊤ (Dref (u)·r d(u)−t), (13)
+whereRandtdenote the rotation and translation of the world-to-camera ex-
+trinsic matrix, respectively.
+For a source viewm∈ Mwith camera centerom, projectionπ m, and depth
+mapD m, we define a visibility indicator⊮m(p). The pointpis visible in view
+mif:
+1.Field of View:The projected coordinateu m =π m(p)lies within the image
+boundaries.
+2.Depth-based Occlusion:The pointpshould not be occluded in viewm.
+We perform a depth agreement check by comparing the point-to-camera
+distance with the depth map at its projected pixel:
+∥p−o m∥2 −D m(um)
+ < τocc, (14)
+whereτ occ is a depth tolerance threshold (set to0.15in our experiments).
+3.View Sufficiency:The pointpmust be visible in at leastKsource views
+to calculate a reliable statistic (we useK= 5).
+Reflection Score FormulationWe define the reflection scoreRS(u)as the mean
+absolute photometric deviation between the reference view and valid source
+views. LetV(u) ={m∈ M |⊮m(p) = 1}be the set of valid views:
+RS(u) = 1
+|V(u)|
+X
+m∈V(u)
+Im(um)−I ref (u)
+
+1. (15)
+A higher reflection score indicates stronger view-dependent appearance changes,
+which are often caused by specular reflections and other non-Lambertian effects.
+We useIref (u)as the anchor (instead of the mean over visible views) sinceRS
+latermodulatesthereference-viewphotometricloss(Eq.16).ThisalignsRSwith
+the reference view and suppresses the influence of view-dependent specularities
+on geometry reconstruction.
+
+===== PDF PAGE 9 =====
+
+SSR-GS 9
+Reflection-aware Photometric LossTo reduce the adverse impact of specular re-
+flections during early optimization, we incorporate RS into the training objective
+in Stage 1. The RS-weighted photometric loss is defined as:
+Lrgb = 1
+|Ω|
+X
+u∈Ω
+∥ ˆC(u)−C gt(u)∥1
+RS(u) , (16)
+where ˆCandC gt denote the rendered and ground-truth colors. Pixels with large
+reflection scores (i.e., high multi-view variance) are down-weighted, reducing the
+influence of view-dependent specular reflections on geometry updates.
+Geometry Priors (GP)From VGGT [29], we obtain a prior depth map
+DVGGT and an associated confidence mapC VGGT. We define a VGGT prior
+regularization that combines a depth consistency loss and a normal consistency
+loss, with per-pixel weights derived fromCVGGT.
+The depth term aligns the predicted depth mapDto the VGGT prior
+DVGGT:
+LVGGT−D = min
+ω, b
+∥ωD+b−D VGGT∥2
+2 . (17)
+where the scalarsωandbare estimated by least squares because the VGGT
+depth prior is not an absolute metric depth and differs by an unknown global
+scale and shift.
+NVGGT are estimated fromD VGGT by back-projecting pixels into 3D and
+computing the normalized cross product of vertical and horizontal offsets:
+NVGGT =
+ 
+Pu −P d
+
+×
+ 
+Pr −P l
+
+ 
+Pu −P d
+
+×
+ 
+Pr −P l
+
+2
+, (18)
+whereP u, Pd, Pl, Pr are the back-projected 3D point maps corresponding to
+neighboring pixels (up, down, left, and right), respectively.
+The normal term combines anℓ1 loss and an angular consistency loss between
+the predicted normal mapNand the VGGT-derived normal mapNVGGT:
+LVGGT−N =∥N−N VGGT∥1 +λ
+
+1− N·N VGGT
+∥N∥ 2 ∥NVGGT∥2
+
+, (19)
+whereλis the weighting factor of the angular consistency loss, and is set to0.5
+in our experiments.
+Per-pixel weights are obtained via a logarithmic transform followed by min–
+max normalization:
+WVGGT = Norm(log(1 +CVGGT)). (20)
+The final VGGT prior loss is defined as a confidence-weighted combination
+of the depth and normal terms:
+LVGGT =W VGGT ·(L VGGT−D +L VGGT−N). (21)
+5 Training
+
+===== PDF PAGE 10 =====
+
+10 Ningjing Fan and Yiqun Wang
+ball car coffee helmet teapot toastermean
+Ref-NeRF [27] 1.55 14.93 12.24 29.48 9.23 42.87 18.38
+ENVIDR [21] 0.74 7.10 9.23 1.66 2.47 6.45 4.61
+UniSDF [28] 0.45 6.88 8.00 1.72 2.80 6.45 8.71
+PGSR [2] 66.93 4.62 2.91 6.01 1.01 15.31 16.13
+MILo [10] 61.30 4.47 2.36 4.87 0.62 16.49 15.02
+GaussianShader [14] 7.03 14.05 14.93 9.33 7.17 13.08 10.93
+3DGS-DR [19] 0.85 2.32 2.21 1.67 0.53 6.99 2.43
+Ref-Gaussian [37] 0.71 1.91 2.34 1.85 0.48 5.70 2.17
+Ref-GS [42] 1.05 2.02 3.61 1.99 0.69 3.92 2.21
+GS-ROR2 [44] 0.47 2.06 5.47 1.82 0.52 5.52 2.64
+RTR-GS [43] 22.44 1.86 2.87 1.44 0.61 4.49 5.62
+MaterialRefGS [41] 0.63 1.86 1.79 1.46 0.44 7.02 2.20
+Ours 0.77 1.88 1.97 1.40 0.43 2.65 1.52
+T able 1:Quantitative surface reconstruction comparison on the ShinySynthetic
+dataset (normal MAE). CD is omitted since invisible inner surfaces in the GT meshes
+make it unreliable, as discussed in Ref-NeuS [8] for this dataset. Best results are high-
+lighted in red and second-best in yellow.
+Mip-Cubemap IndiASG VGP
+Stage 1 ✓ ✓
+Stage 2 ✓ ✓
+T able 3:Two-stage strategy.
+As shown in Tab. 4, we employ a two-stage
+optimization strategy to progressively opti-
+mize geometry and illumination. In Stage 1,
+we perform geometry initialization with Vi-
+sual Geometry Priors (VGP), and use RS to downweight the photometric loss in
+the reflection-dominated region. Indirect illumination is disabled, and the specu-
+larreflectiontermissimplifiedtodirectspecularreflection:L spec =M spec·Ldirect
+spec .
+In Stage 2, we enable indirect illumination using the IndiASG model and adopt
+the full rendering described in Sec. 4.1, in which the VGP reweighting is disabled
+to allow full photometric supervision.
+6 Experiment
+6.1 Implementation Details
+Our training process consists of two stages: Stage 1 runs for 10,000 iterations
+with densification at iteration 8,000, and Stage 2 runs for 20,000 iterations. The
+resolution of the cubemap is6×128×128with four mipmap levels, downsampled
+by 4.FΘ consists of three hidden layers with 128 units each. PE uses a frequency
+of 6, while IDE uses a frequency of 4. All experiments are conducted on a single
+NVIDIA RTX 4090 GPU with 24GB of memory.
+6.2 Comparison
+Datasets and Evaluation MetricsWe evaluate our method on two synthetic
+datasets, ShinySynthetic [27] and GlossySynthetic [22], and a real-world dataset,
+Ref-Real [27]. All scenes feature glossy surfaces with strong specular reflections
+and multi-surface indirect reflections, posing significant challenges for accurate
+surface reconstruction. Geometry accuracy is evaluated using the mean angular
+error (MAE) of surface normals and the Chamfer distance (CD) of the recon-
+structed mesh.
+
+===== PDF PAGE 11 =====
+
+SSR-GS 11
+angel bell cat horse luyu potion tbell teapotmean
+CD↓
+PGSR [2] 0.77 3.08 3.39 0.90 1.16 3.99 4.59 4.57 2.81
+MILo [10] 0.77 16.52 2.84 1.02 44.64 3.39 5.08 4.40 9.83
+GaussianShader [14] 0.85 1.10 2.56 0.73 1.07 4.74 5.74 3.40 2.53
+Ref-Gaussian [37] 0.45 0.70 1.68 0.64 0.88 0.81 0.59 1.01 0.95
+Ref-GS [42] 0.41 0.74 1.73 0.47 0.89 1.05 0.52 0.88 0.84
+GS-ROR2 [44] 0.52 0.32 1.66 0.46 0.92 0.86 0.58 0.66 0.75
+RTR-GS [43] 0.66 2.75 2.99 0.94 1.21 4.93 2.81 2.84 2.39
+MaterialRefGS [41] 0.53 0.70 1.97 0.47 0.96 0.62 0.55 1.02 0.85
+Ours 0.35 0.64 0.59 0.40 0.70 0.71 0.66 0.76 0.60
+MAE↓
+PGSR [2] 4.90 6.39 8.43 5.97 5.91 11.12 12.62 6.28 7.70
+MILo [10] 4.61 11.52 5.55 6.52 5.97 10.45 13.16 7.09 8.11
+GaussianShader [14] 2.90 1.60 4.33 3.27 4.56 9.52 5.60 3.01 4.35
+3DGS-DR [19] 4.46 4.53 4.64 6.59 5.65 4.44 5.39 3.38 4.89
+Ref-Gaussian [37] 1.79 1.16 3.15 4.03 3.15 3.04 2.02 1.20 2.44
+Ref-GS [42] 1.99 0.92 2.93 3.18 2.82 3.64 1.87 1.18 2.32
+GS-ROR2 [44] 2.09 0.86 3.37 2.85 3.15 4.04 2.64 1.04 2.51
+RTR-GS [43] 3.01 3.05 2.98 6.53 3.67 7.95 4.21 2.09 4.19
+MaterialRefGS [41] 1.81 0.86 2.42 3.16 3.07 2.68 1.77 1.18 2.12
+Ours 2.15 0.75 1.50 3.59 2.78 2.84 1.80 1.00 2.05
+T able 2:Quantitative surface reconstruction comparison on the GlossySynthetic
+dataset (CD×102 and normal MAE). Best results are highlighted in red and second-
+best in yellow.
+ComparisonsWe quantitatively evaluate performance on the ShinySynthetic
+dataset in Tab. 1 and the GlossySynthetic dataset in Tab. 2. Since the Ref-Real
+dataset does not provide ground-truth meshes, quantitative geometric evaluation
+is not available. The results demonstrate that our surface reconstruction achieves
+state-of-the-art performance. Qualitative evaluation on the ShinySynthetic and
+GlossySynthetic datasets is shown in Fig. 3. In thecar, our method avoids
+surfacebumps instronglytextured regions,while correctlycapturingthe concave
+structure of the tires. In thecoffee, the region between the spoon and the
+cup exhibits complex indirect illumination and shadowing; our model accurately
+reconstructs these challenging areas, yielding high-fidelity geometry. In thecat,
+ourmethodcleanlyseparatesthecatfromitsbasewithoutundesiredconnections
+and faithfully reconstructs fine structures such as the whiskers. In thebelland
+teapotscenes, the surfaces are highly glossy and exhibit strong intra-object
+indirect specular reflections. Our method reconstructs these regions with high-
+fidelity surfaces, avoiding erroneous geometric artifacts.
+6.3 Ablation Study
+WeperformablationexperimentsonShinySynthetic[27]andGlossySynthetic[22]
+to evaluate the contribution of the individual components in our framework,
+thereby validating their effectiveness. Quantitative results are reported in Tab. 4,
+and qualitative comparisons are shown in Fig. 5.
+
+===== PDF PAGE 12 =====
+
+12 Ningjing Fan and Yiqun Wang
+Ref-GSRef-gaussian
+Ours
+OURS
+GT MaterialRefGS
+GS-ROR2
+Image Ours MaterialRefGS GS-ROR 2 Ref-Gaussian Ref-GS
+Fig. 3:Qualitative results of surface reconstruction on ShinySynthetic (car, coffee)
+and GlossySynthetic (cat, bell, teapot) datasets. Since the released GS-ROR2 code
+cannot extract meshes on the ShinySynthetic, we instead visualize its normal results
+for comparison.
+(1) Mip-Cubemap:We ablate our Mip-Cubemap environment representation
+with two variants:w/o Mip, which queries a single-resolution cubemap (akin to
+the Cubemap in 3DGS-DR [19]), andw/o Cube, which replaces the cubemap
+with a spherical mipmap representation (akin to Sph-Mip in Ref-GS [42]). As
+shown in Tab. 4 and Fig. 5, combining the cubemap with mip-level querying
+provides the best quality.
+(2) IndiASG:We introduce IndiASG to explicitly model indirect specular
+reflection (Sec. 4.3). To evaluate its effectiveness, we conduct an ablation study
+by removing the indirect illumination modeling (w/o IASG), relying solely on
+the Mip-Cubemap representation for specular rendering. As shown in Tab. 4, the
+full model shows a slight advantage overw/o IASG, though the improvement
+is marginal in the averaged metrics. This advantage can be understated because
+the scenes contain only small regions with indirect specular reflections, so the
+quantitative results are less sensitive to IndiASG’s gains. Moreover, normal MAE
+
+===== PDF PAGE 13 =====
+
+SSR-GS 13
+Ref-GSRef-gaussianOURSImage
+Image Ours Ref-Gaussian Ref-GS
+Fig. 4:Qualitative results of surface reconstruction on Ref-Real (gardenspheres, toy-
+car) dataset.
+Mip-Cubemap IndiASG VGP Full
+w/o Mipw/o Cubew/o IASGw/o VGPw/o VPw/o GPw/o GP-Dw/o GP-NModel
+MAE↓ 1.56 1.62 1.52 2.25 1.55 2.15 1.53 2.86 1.52
+MAE↓ 2.07 2.17 2.06 2.78 2.07 2.74 2.05 2.72 2.05
+CD↓ 0.66 0.69 0.64 0.97 0.66 0.96 0.66 0.96 0.60
+T able 4:Ablation study on different components. The first row corresponds to the
+ShinySynthetic dataset, while the remaining rows to the GlossySynthetic dataset.
+may miss geometric errors; e.g., in thecatscene (Fig. 5),w/o IASGproduces
+a misaligned base while the normals remain largely correct, yielding a small
+normal MAE despite noticeable geometry errors.
+(3) VGP:To comprehensively evaluate the role of Visual Geometry Priors
+(VGP), we consider five variants:w/o VGPremoves both VP and GP;w/o
+VPremoves VP while retaining GP;w/o GPremoves GP while retaining VP;
+w/o GP-Dremoves the depth termLVGGT−D and keeps only the normal term
+LVGGT−N within GP; andw/o GP-Nremoves the normal termLVGGT−N and
+keeps only the depth termLVGGT−D within GP.
+As shown in Fig. 5, removing both priors (w/o VGP) results in the most
+severe degradation, with unstable geometry and noticeable surface artifacts in
+reflective regions. When only the visual prior is removed (w/o VP), strong
+specular gradients interfere with early-stage optimization, leading to distorted
+structures in areas with multi-surface reflections (cat). Similarly, removing only
+the geometry prior (w/o GP) causes surfaces under complex illumination to
+become less consistent and less smooth, even though RS still mitigates part of
+the specular interference. When using only a single geometric cue, performance
+drops compared to the full model. Inw/o GP-D(normal only), the recon-
+structed geometry exhibits locally correct normals but suffers from depth layer-
+ing artifacts, leading to stratified or offset surfaces along the viewing direction. In
+w/o GP-N(depth only), although the global depth structure is relatively pre-
+served, local surface orientation becomes less accurate, and fine geometric details
+are weakened. In contrast, our full model jointly leverages both depth and nor-
+mal supervision, achieving geometrically consistent surfaces with accurate global
+
+===== PDF PAGE 14 =====
+
+14 Ningjing Fan and Yiqun Wang
+Image
+F ull Model
+w/o Mip
+w/o VP
+w/o Cube
+w/o GP
+w/o IASG
+w/o GP-D
+w/o VGP
+w/o GP-N
+Image
+F ull Model
+w/o Mip
+w/o VP
+w/o Cube
+w/o GP
+w/o IASG
+w/o GP-D
+w/o VGP
+w/o GP-N
+Fig. 5:Ablation study on different components.
+structure and sharp local detail. These results demonstrate that our proposed
+VGP combines VP and GP to yield complementary benefits and is essential for
+high-quality surface reconstruction under complex reflective conditions.
+7 Conclusion
+We propose SSR-GS, a framework for separating specular reflection in Gaussian
+Splatting for glossy surface reconstruction. Our method mitigates geometric ar-
+tifacts in surface reconstruction under strong reflections and complex lighting.
+Specifically, we explicitly decouple diffuse and specular components and further
+decompose specular reflection into direct and indirect terms. Direct reflection
+is modeled via the proposed Mip-Cubemap representation for roughness-aware,
+view-consistent environment map sampling, while indirect reflection is modeled
+using the proposed IndiASG, enabling accurate representation of complex multi-
+bounce illumination. In addition, we incorporate a hybrid Visual Geometry Pri-
+ors (VGP), including a reflection-aware suppression mechanism based on the Re-
+flection Score (RS) and complementary depth–normal constraints from VGGT,
+to improve geometric fidelity. Extensive experiments demonstrate that SSR-GS
+achieves state-of-the-art performance in geometry reconstruction.
+
+===== PDF PAGE 15 =====
+
+SSR-GS 15
+References
+1. Burley, B., Studios, W.D.A.: Physically-based shading at disney. In: Acm siggraph.
+vol. 2012, pp. 1–7. vol. 2012 (2012)
+2. Chen, D., Li, H., Ye, W., Wang, Y., Xie, W., Zhai, S., Wang, N., Liu, H., Bao, H.,
+Zhang, G.: Pgsr: Planar-based gaussian splatting for efficient and high-fidelity sur-
+face reconstruction. IEEE Transactions on Visualization and Computer Graphics
+pp. 1–12 (2024).https://doi.org/10.1109/TVCG.2024.3494046
+3. Chen, H., Li, C., Lee, G.H.: Neusg: Neural implicit surface reconstruction with 3d
+gaussian splatting guidance. arXiv preprint arXiv:2312.00846 (2023)
+4. Cook, R.L., Torrance, K.E.: A reflectance model for computer graphics. ACM
+Siggraph Computer Graphics15(3), 307–316 (1981)
+5. Fan, Y., Skorokhodov, I., Voynov, O., Ignatyev, S., Burnaev, E., Wonka, P., Wang,
+Y.: Factored-neus: Reconstructing surfaces, illumination, and materials of possibly
+glossy objects. ArXivabs/2305.17929(2023),https://api.semanticscholar.
+org/CorpusID:258960329
+6. Fu, Q., Xu, Q., Ong, Y.S., Tao, W.: Geo-neus: Geometry-consistent neural im-
+plicit surfaces learning for multi-view reconstruction. In: Koyejo, S., Mohamed,
+S., Agarwal, A., Belgrave, D., Cho, K., Oh, A. (eds.) Advances in Neural In-
+formation Processing Systems. vol. 35, pp. 3403–3416. Curran Associates, Inc.
+(2022),https : / / proceedings . neurips . cc / paper _ files / paper / 2022 / file /
+16415eed5a0a121bfce79924db05d3fe-Paper-Conference.pdf
+7. Gao, J., Gu, C., Lin, Y., Zhu, H., Cao, X., Zhang, L., Yao, Y.: Relightable 3d
+gaussian: Real-time point cloud relighting with brdf decomposition and ray tracing.
+arXiv:2311.16043 (2023)
+8. Ge, W., Hu, T., Zhao, H., Liu, S., Chen, Y.C.: Ref-neus: Ambiguity-reduced neural
+implicit surface learning for multi-view reconstruction with reflection. In: Proceed-
+ings of the IEEE/CVF International Conference on Computer Vision (ICCV). pp.
+4251–4260 (October 2023)
+9. Gu, C., Wei, X., Zeng, Z., Yao, Y., Zhang, L.: Irgs: Inter-reflective gaussian splat-
+ting with 2d gaussian ray tracing. In: CVPR (2025)
+10. Guédon, A., Gomez, D., Maruani, N., Gong, B., Drettakis, G., Ovsjanikov, M.:
+Milo: Mesh-in-the-loop gaussian splatting for detailed and efficient surface recon-
+struction. ACM Transactions on Graphics (TOG)44(6), 1–15 (2025)
+11. Guédon, A., Lepetit, V.: Sugar: Surface-aligned gaussian splatting for efficient
+3d mesh reconstruction and high-quality mesh rendering. In: Proceedings of the
+IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR).
+pp. 5354–5363 (June 2024)
+12. Huang,B.,Yu,Z.,Chen,A.,Geiger,A.,Gao,S.:2dgaussiansplattingforgeometri-
+cally accurate radiance fields. In: SIGGRAPH 2024 Conference Papers. Association
+for Computing Machinery (2024).https://doi.org/10.1145/3641519.3657428
+13. Izadi, S., Kim, D., Hilliges, O., Molyneaux, D., Newcombe, R., Kohli, P., Shot-
+ton, J., Hodges, S., Freeman, D., Davison, A., Fitzgibbon, A.: Kinectfusion: real-
+time 3d reconstruction and interaction using a moving depth camera. In: Pro-
+ceedings of the 24th Annual ACM Symposium on User Interface Software and
+Technology. p. 559–568. UIST ’11, Association for Computing Machinery, New
+York, NY, USA (2011).https://doi.org/10.1145/2047196.2047270,https:
+//doi.org/10.1145/2047196.2047270
+14. Jiang, Y., Tu, J., Liu, Y., Gao, X., Long, X., Wang, W., Ma, Y.: Gaussianshader: 3d
+gaussian splatting with shading functions for reflective surfaces. In: Proceedings of
+
+===== PDF PAGE 16 =====
+
+16 Ningjing Fan and Yiqun Wang
+the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR).
+pp. 5322–5332 (June 2024)
+15. Kajiya,J.T.:Therenderingequation.In:Proceedingsofthe13thannualconference
+on Computer graphics and interactive techniques. pp. 143–150 (1986)
+16. Karis, B., Games, E.: Real shading in unreal engine 4. Proc. Physically Based
+Shading Theory Practice4(3), 1 (2013)
+17. Kazhdan, M., Hoppe, H.: Screened poisson surface reconstruction32(3) (Jul
+2013).https://doi.org/10.1145/2487228.2487237,https://doi.org/10.1145/
+2487228.2487237
+18. Kerbl, B., Kopanas, G., Leimkühler, T., Drettakis, G.: 3d gaussian splatting for
+real-time radiance field rendering. ACM Transactions on Graphics42(4) (July
+2023),https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/
+19. Keyang, Y., Qiming, H., Kun, Z.: 3d gaussian splatting with deferred reflection
+(2024)
+20. Lai, S., Huang, L., Guo, J., Cheng, K., Pan, B., Long, X., Lyu, J., Lv, C., Guo,
+Y.: Glossygs: Inverse rendering of glossy objects with 3d gaussian splatting. IEEE
+Transactions on Visualization and Computer Graphics pp. 1–14 (2025).https:
+//doi.org/10.1109/TVCG.2025.3547063
+21. Liang, R., Chen, H., Li, C., Chen, F., Panneer, S., Vijaykumar, N.: Envidr: Im-
+plicit differentiable renderer with neural environment lighting. In: Proceedings of
+the IEEE/CVF International Conference on Computer Vision (ICCV). pp. 79–89
+(October 2023)
+22. Liu, Y., Wang, P., Lin, C., Long, X., Wang, J., Liu, L., Komura, T., Wang, W.:
+Nero: Neural geometry and brdf reconstruction of reflective objects from multi-
+view images. ACM Trans. Graph.42(4) (Jul 2023).https://doi.org/10.1145/
+3592134,https://doi.org/10.1145/3592134
+23. Lyu, X., Sun, Y.T., Huang, Y.H., Wu, X., Yang, Z., Chen, Y., Pang, J., Qi, X.:
+3dgsr: Implicit surface reconstruction with 3d gaussian splatting. ACM Trans.
+Graph.43(6) (Nov 2024).https://doi.org/10.1145/3687952,https://doi.
+org/10.1145/3687952
+24. Mildenhall, B., Srinivasan, P.P., Tancik, M., Barron, J.T., Ramamoorthi, R., Ng,
+R.: Nerf: representing scenes as neural radiance fields for view synthesis. Commun.
+ACM65(1), 99–106 (Dec 2021).https://doi.org/10.1145/3503250,https://
+doi.org/10.1145/3503250
+25. Oechsle, M., Peng, S., Geiger, A.: Unisurf: Unifying neural implicit surfaces and
+radiance fields for multi-view reconstruction. In: Proceedings of the IEEE/CVF
+International Conference on Computer Vision (ICCV). pp. 5589–5599 (October
+2021)
+26. Tang, Z.J., Cham, T.J.: 3igs: Factorised tensorial illumination for 3d gaussian
+splatting. In: European Conference on Computer Vision. pp. 143–159. Springer
+(2024)
+27. Verbin, D., Hedman, P., Mildenhall, B., Zickler, T., Barron, J.T., Srinivasan, P.P.:
+Ref-nerf: Structured view-dependent appearance for neural radiance fields. In: 2022
+IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR). pp.
+5481–5490 (2022).https://doi.org/10.1109/CVPR52688.2022.00541
+28. Wang, F., Rakotosaona, M.J., Niemeyer, M., Szeliski, R., Pollefeys, M., Tombari,
+F.: Unisdf: Unifying neural representations for high-fidelity 3d reconstruction of
+complex scenes with reflections. In: NeurIPS (2024)
+29. Wang, J., Chen, M., Karaev, N., Vedaldi, A., Rupprecht, C., Novotny, D.: Vggt:
+Visual geometry grounded transformer. In: Proceedings of the IEEE/CVF Confer-
+ence on Computer Vision and Pattern Recognition (2025)
+
+===== PDF PAGE 17 =====
+
+SSR-GS 17
+30. Wang, J., Liu, Y., Wang, P., Lin, C., Hou, J., Li, X., Komura, T., Wang, W.:
+Gaussurf: Geometry-guided 3d gaussian splatting for surface reconstruction. arXiv
+preprint arXiv:2411.19454 (2024)
+31. Wang, P., Liu, L., Liu, Y., Theobalt, C., Komura, T., Wang, W.: Neus: Learning
+neural implicit surfaces by volume rendering for multi-view reconstruction. arXiv
+preprint arXiv:2106.10689 (2021)
+32. Wang, Y., Skorokhodov, I., Wonka, P.: Hf-neus: Improved surface reconstruction
+using high-frequency details. In: Koyejo, S., Mohamed, S., Agarwal, A., Belgrave,
+D., Cho, K., Oh, A. (eds.) Advances in Neural Information Processing Systems.
+vol. 35, pp. 1966–1978. Curran Associates, Inc. (2022)
+33. Wang, Y., Skorokhodov, I., Wonka, P.: Pet-neus: Positional encoding tri-planes for
+neural surfaces. In: Proceedings of the IEEE/CVF Conference on Computer Vision
+and Pattern Recognition (CVPR). pp. 12598–12607 (June 2023)
+34. Xie, T., Chen, X., Xu, Z., Xie, Y., Jin, Y., Shen, Y., Peng, S., Bao, H., Zhou, X.:
+Envgs: Modeling view-dependent appearance with environment gaussian. In: Pro-
+ceedings of the Computer Vision and Pattern Recognition Conference. pp. 5742–
+5751 (2025)
+35. Yang, X., Wei, M.: Gogs: High-fidelity geometry and relighting for glossy objects
+via gaussian surfels. arXiv preprint arXiv:2508.14563 (2025)
+36. Yang, Z., Gao, X., Sun, Y.T., Huang, Y.H., Lyu, X., Zhou, W., Jiao, S., Qi, X., Jin,
+X.: Spec-gaussian: Anisotropic view-dependent appearance for 3d gaussian splat-
+ting. In: Globerson, A., Mackey, L., Belgrave, D., Fan, A., Paquet, U., Tomczak, J.,
+Zhang, C. (eds.) Advances in Neural Information Processing Systems. vol. 37, pp.
+61192–61216. Curran Associates, Inc. (2024),https://proceedings.neurips.cc/
+paper _ files / paper / 2024 / file / 708e0d691a22212e1e373dc8779cbe53 - Paper -
+Conference.pdf
+37. Yao, Y., Zeng, Z., Gu, C., Zhu, X., Zhang, L.: Reflective gaussian splatting. arXiv
+preprint (2024)
+38. Ye, C., Qiu, L., Gu, X., Zuo, Q., Wu, Y., Dong, Z., Bo, L., Xiu, Y., Han, X.:
+Stablenormal: Reducing diffusion variance for stable and sharp normal. ACM
+Trans. Graph.43(6) (Nov 2024).https://doi.org/10.1145/3687971,https:
+//doi.org/10.1145/3687971
+39. Yu, M., Lu, T., Xu, L., Jiang, L., Xiangli, Y., Dai, B.: Advances in neural in-
+formation processing systems. vol. 37, pp. 129507–129530. Curran Associates,
+Inc. (2024),https://proceedings.neurips.cc/paper_files/paper/2024/file/
+ea13534ee239bb3977795b8cc855bacc-Paper-Conference.pdf
+40. Yu, Z., Sattler, T., Geiger, A.: Gaussian opacity fields: Efficient adaptive surface
+reconstruction in unbounded scenes. ACM Transactions on Graphics (2024)
+41. Zhang, W., Tang, J., Zhang, W., Fang, Y., Liu, Y.S., Han, Z.: MaterialRefGS:
+Reflective gaussian splatting with multi-view consistent material inference. In: Ad-
+vances in Neural Information Processing Systems (2025)
+42. Zhang, Y., Chen, A., Wan, Y., Song, Z., Yu, J., Luo, Y., Yang, W.: Ref-gs: Di-
+rectional factorization for 2d gaussian splatting. ArXivabs/2412.00905(2024),
+https://api.semanticscholar.org/CorpusID:274436898
+43. Zhou, Y., Zhang, F., Wang, Z., Zhang, L.: Rtr-gs: 3d gaussian splatting for inverse
+rendering with radiance transfer and reflection. In: Proceedings of the 33rd ACM
+International Conference on Multimedia. pp. 6888–6897 (2025)
+44. Zhu, Z.L., Wang, B., Yang, J.: Gs-ror: 3d gaussian splatting for reflective ob-
+ject relighting via sdf priors. ArXivabs/2406.18544(2024),https://api.
+semanticscholar.org/CorpusID:270764572

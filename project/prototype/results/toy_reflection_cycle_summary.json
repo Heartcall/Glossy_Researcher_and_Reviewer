@@ -1,0 +1,98 @@
+{
+  "config": {
+    "seed": 20260717,
+    "trials": 200,
+    "true_curvature": 0.75,
+    "initial_curvature": -0.25,
+    "normal_offset_rad": 0.18,
+    "environment_direction_rad": -0.65,
+    "surface_x": [
+      -0.8,
+      -0.4,
+      0.0,
+      0.4,
+      0.8
+    ],
+    "x_noise_std": 0.006,
+    "false_match_index": 4,
+    "false_match_direction_offset_rad": 0.55,
+    "cycle_rejected_weight": 0.03,
+    "huber_delta_rad": 0.12,
+    "grid_min": -1.5,
+    "grid_max": 2.0,
+    "grid_steps": 7001,
+    "information_threshold": 0.0001
+  },
+  "summary": [
+    {
+      "case": "clean",
+      "method": "diffuse_only",
+      "estimate_mean": -0.25,
+      "estimate_std": 0.0,
+      "abs_error_mean": 1.0,
+      "abs_error_std": 0.0,
+      "information_mean": 0.0,
+      "enabled_rate": 0.0
+    },
+    {
+      "case": "clean",
+      "method": "rtc_cycle_gated",
+      "estimate_mean": 0.750175,
+      "estimate_std": 0.003537919586423648,
+      "abs_error_mean": 0.0027350000000000187,
+      "abs_error_std": 0.0022510608610164197,
+      "information_mean": 1.9218891572863779,
+      "enabled_rate": 1.0
+    },
+    {
+      "case": "clean",
+      "method": "rtc_ungated",
+      "estimate_mean": 0.750175,
+      "estimate_std": 0.003537919586423648,
+      "abs_error_mean": 0.0027350000000000187,
+      "abs_error_std": 0.0022510608610164197,
+      "information_mean": 1.9218891572863779,
+      "enabled_rate": 1.0
+    },
+    {
+      "case": "no_environment_structure",
+      "method": "rtc_cycle_gated",
+      "estimate_mean": -0.25,
+      "estimate_std": 0.0,
+      "abs_error_mean": 1.0,
+      "abs_error_std": 0.0,
+      "information_mean": 0.0,
+      "enabled_rate": 0.0
+    },
+    {
+      "case": "one_false_match",
+      "method": "diffuse_only",
+      "estimate_mean": -0.25,
+      "estimate_std": 0.0,
+      "abs_error_mean": 1.0,
+      "abs_error_std": 0.0,
+      "information_mean": 0.0,
+      "enabled_rate": 0.0
+    },
+    {
+      "case": "one_false_match",
+      "method": "rtc_cycle_gated",
+      "estimate_mean": 0.75251,
+      "estimate_std": 0.005615816948583708,
+      "abs_error_mean": 0.005095000000000023,
+      "abs_error_std": 0.0034465163571351207,
+      "information_mean": 1.3809546500181182,
+      "enabled_rate": 1.0
+    },
+    {
+      "case": "one_false_match",
+      "method": "rtc_ungated",
+      "estimate_mean": 0.8627275,
+      "estimate_std": 0.008603312951997016,
+      "abs_error_mean": 0.11272750000000004,
+      "abs_error_std": 0.008603312951997016,
+      "information_mean": 0.17281479350459905,
+      "enabled_rate": 1.0
+    }
+  ]
+}

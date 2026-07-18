@@ -1,0 +1,1108 @@
+
+
+===== PDF PAGE 1 =====
+
+NeRFReN: Neural Radiance Fields with Reflections
+Yuan-Chen Guo1* Di Kang2 Linchao Bao2 Yu He3† Song-Hai Zhang1
+1BNRist, Department of Computer Science and Technology, Tsinghua University, Beijing
+2Tencent AI Lab 3BIMSA
+guoyc19@mails.tsinghua.edu.cn {dkang,linchaobao}@tencent.com
+hooyeeevan2511@gmail.com shz@tsinghua.edu.cn
+Abstract
+Neural Radiance Fields (NeRF) has achieved unprece-
+dented view synthesis quality using coordinate-based neu-
+ral scene representations. However, NeRF’s view depen-
+dency can only handle simple reflections like highlights but
+cannot deal with complex reflections such as those from
+glass and mirrors. In these scenarios, NeRF models the
+virtual image as real geometries which leads to inaccurate
+depth estimation, and produces blurry renderings when the
+multi-view consistency is violated as the reflected objects
+may only be seen under some of the viewpoints. To over-
+come these issues, we introduce NeRFReN, which is built
+upon NeRF to model scenes with reflections. Specifically,
+we propose to split a scene into transmitted and reflected
+components, and model the two components with separate
+neural radiance fields. Considering that this decomposition
+is highly under-constrained, we exploit geometric priors
+and apply carefully-designed training strategies to achieve
+reasonable decomposition results. Experiments on various
+self-captured scenes show that our method achieves high-
+quality novel view synthesis and physically sound depth es-
+timation results while enabling scene editing applications.
+Project webpage: https://bennyguo.github.io/
+nerfren/.
+1. Introduction
+Photorealistic novel view synthesis (NVS) from unstruc-
+tured image collections is crucial to creating immersive
+virtual experiences. Despite having achieved significant
+progress in controlled settings, challenges still exist in han-
+dling light transport at the surface of different materials. For
+example, reflections caused by glass or mirrors commonly
+exist in real-world scenes, posing great difficulties for novel
+view synthesis due to the severe view-dependent effects.
+Neural Radiance Fields (NeRF) [13], as an emerging
+*Research done when Yuan-Chen Guo was an intern at Tencent AI Lab.
+†Corresponding author.
+NeRFNeRFReN
+*+ *+
+(a) (b)
+Figure 1. NeRF models the stable reflection image as real ge-
+ometries rather than view-dependent effect of the points on the re-
+flective surface. We illustrate two problems NeRF may encounter
+when modeling scenes with complex reflections: (1) inaccurate
+depth estimation in reflective regions, as in (a) and (b); (2) inac-
+curate rendering when the multi-view consistency is violated, as
+in the magnified area in (b). NeRFReN tackles these problems
+by modeling the transmitted and reflected component of the scene
+with separate NeRFs, and synthesizing views in the image domain
+(bottom). See Sec. 3.1 for more detailed analysis.
+technique in this field, has achieved impressive view syn-
+thesis quality by adopting volumetric representations with
+coordinate-based neural networks. By conditioning radi-
+ance on both coordinates and viewing directions, NeRF is
+able to faithfully handle view-dependent effects like high-
+lights. However, in the presence of severe reflections that
+contain a stable virtual image other than highlights, NeRF
+tends to model the scene geometry behind the reflective sur-
+face as translucent (like fogs) and regard the reflected ge-
+ometries as appearing at some virtual depth. The reason
+is that NeRF does not explain the view-dependency of a
+reflecting surface point by changing the color of this very
+1
+
+===== PDF PAGE 2 =====
+
+point when viewed from different directions, but explain it
+by utilizing all the spatial points behind it along the cam-
+era ray to get the correct color through volume rendering
+as in Eq. (2), resulting in foggy geometries and physically
+wrong depth. Although this works well for view synthesis
+in certain scenarios, there are two inherent limitations: (1)
+it is hard to estimate the correct scene geometry, prevent-
+ing it from further explanations or editing; (2) inaccurate
+renderings are generated when the multi-view consistency
+does not hold since the reflected objects may only be seen
+in some of the images, which limits the views NeRF can
+correctly synthesize.
+To this end, we propose NeRFReN, which enhances
+NeRF to handle scenes with ReflectioNs. Instead of repre-
+senting the whole scene with a single neural radiance field,
+we propose to model the transmitted and reflected parts of
+the scene with separate neural radiance fields. To synthesize
+novel views, the transmitted imageIt and reflected imageIr
+rendered by the corresponding radiance fields are composed
+in an additive way, where the reflected imageIr is weighted
+by a learned reflection fraction map β:
+I = It + βIr (1)
+However, it is highly under-constrained to decompose
+the scene into transmitted and reflected components in an
+unsupervised way. There are infinitely many solutions that
+could lead to correct renderings on training images. Com-
+mon degradations are (1) having one of the components
+explain the full scene while leaving the other empty; (2)
+two components both model the full scene; (3) somewhere
+between (1) and (2), where part of the one component is
+mixed into the other one, resulting in incomplete transmit-
+ted/reflected geometry. To solve the ambiguities, we made
+the following assumptions:
+• Assumption1: the reflection fraction is only related to
+the transmitted component, since it indicates the material
+of the reflecting surface;
+• Assumption2: the transmitted component has a locally
+smooth depth map, since most of the reflectors in real
+world scenes are almost planar;
+• Assumption3: the reflected component requires only
+simple geometry to present correct renderings since most
+of the time we can only see the reflection image from
+very limited viewing directions.
+These assumptions generally hold true for planar or al-
+most planar reflective surfaces commonly seen in real-world
+scenes. Accordingly, we design a specific network architec-
+ture for Assumption1, apply a depth smoothness prior for
+Assumption2, and a novel bidirectional depth consistency
+constraint for Assumption3. Together with our warm-up
+training strategy, we are able to faithfully decompose the
+transmitted and reflected components, achieving promising
+novel synthesis results on various real-world scenes. As for
+even more challenging cases (such as mirrors) in which the
+ambiguities cannot be solved by the specific design, we ex-
+ploit an interactive setting where a small number of user-
+provided reflection masks can be utilized to get the correct
+decomposition (Fig. 4, tv and mirror).
+To summarize, our contributions are:
+• We analyze NeRF’s behavior and limitations in modeling
+reflective regions, and propose to use separate transmit-
+ted and reflected neural radiance fields for scenes with
+complex reflections.
+• We devise specific network architectures, exploit geomet-
+ric priors, and apply carefully-designed warm-up training
+strategy, to achieve physically sound decomposition re-
+sults with competitive novel view synthesis quality com-
+pared to vanilla NeRF on several real world scenes, in-
+cluding challenging cases like scenes with mirrors.
+• We also investigate depth estimation and scene editing as
+further applications based on the decomposed results.
+2. Related Work
+Neural scene representations for novel view synthesis.
+Novel view synthesis aims to generate images observed
+from novel views based on a set of captured images of the
+scene. In order to get correct synthesis results, the underly-
+ing 3D geometry of the scene must be taken into considera-
+tion, for which various scene representations are proposed.
+Image-based rendering [3, 7, 16, 17, 25, 27] mainly utilizes
+a mesh model of the scene, which is usually reconstructed
+from offline Structure-from-Motion (SfM) and Multi-View-
+Stereo (MVS) methods [19, 20]. Other commonly adopted
+representations include voxel grid [23], volume [10], point
+cloud [1] and multi-plane images [5, 30].
+In recent years, coordinate-based neural representa-
+tions [4, 12–14, 24] have shown remarkable capability of
+modeling the 3D world. Among them, Neural Radiance
+Fields (NeRF) [13], as an emerging technique in the novel
+view synthesis domain, models the scene as a continuous
+volumetric field parameterized by neural networks. NeRF
+produces astonishing novel view synthesis results in several
+casually-captured real scenes, even when view-dependent
+effects like highlights present. Our work extends NeRF to
+support view synthesis in scenes with reflective surfaces like
+glass and mirrors, which are common in real world scenes
+and strongly affect the immersion of virtual experiences.
+Reflections in rendering. Reflections are common in real
+world, but can be hard to correctly model without simu-
+lating the light paths using techniques like ray-tracing. In
+computer graphics, Screen Space Reflection (SSR) tech-
+nique is developed to simulate the reflection effects with
+2
+
+===== PDF PAGE 3 =====
+
+low costs. Synthesizing novel views in scenes with reflec-
+tions has long been a challenging problem, but is rarely ex-
+plored [21, 31]. Sinha et al. [21] for the first time targets at
+novel view synthesis in scenes with reflections using image-
+based rendering. They propose to decompose each image
+into a transmitted layer and a reflected layer combined with
+a binary reflection mask. They approximate the geometry of
+each layer as piece-wise planar surfaces, and estimate their
+depth by two-layer stereo matching. The reflection mask is
+optimized using graph cut based on depth uncertainty.
+Our work adopts similar image formulation as Sinha
+et al. [21], but models the scene with NeRF for its state-of-
+the-art performance on the novel view synthesis task. NeRF
+resolves view-dependency by taking the viewing direction
+as network input, but is only able to model low-frequency
+view-dependent effects. We extend NeRF by modeling
+the transmitted and reflected components with two sepa-
+rate neural radiance fields, and achieve visually appealing
+results in scenes with complex reflections.
+Our work is also different from existing NeRF-based in-
+verse rendering methods [2, 35], which assuming opaque
+surfaces with simple BRDF, distant environment lighting
+and local illumination models. These assumptions are not
+suitable in our case with complex reflections. In contrast,
+we assume composition of transmitted and reflected com-
+ponents in an additive way.
+3. Method
+Here we present NeRFReN, a neural radiance field ap-
+proach for novel view synthesis of scenes with reflections.
+We first briefly recap Neural Radiance Fields (NeRF) [13]
+in Sec. 3.1, and present our scene formulation and network
+architecture in Sec. 3.2. To faithfully decompose the scene
+into transmitted and reflected components, we exploit ge-
+ometric priors (Sec. 3.3) and apply specifically designed
+training strategies (Sec. 3.4). Training with minimum user
+input to handle hard cases is described in Sec. 3.5.
+3.1. Neural Radiance Fields Revisited
+Neural Radiance Fields (NeRF) represents a scene as a
+continuous volumetric field, where the density σ ∈ R and
+radiance c ∈ R3 at any 3D position x ∈ R3 under viewing
+direction d ∈ R2 are modeled by a multi-layer perceptron
+(MLP) fθ : (x, d) → (c, σ), with θ as learnable parameters.
+To render a pixel, the MLP first evaluates points sampled
+from the camera ray r = o + td to get their densities and
+radiance, and then the color C(r) is estimated by volume
+rendering equation approximated using quadrature [11]:
+bC(r; σ, c) =
+X
+k
+Ti(σ)(1 − exp(−σiδi))ci (2)
+where δi = ti+1 − ti and Ti(σ) = exp(− P
+j<i σjδj). bC
+is conditioned on σ, c, and T is conditioned on σ to sim-
+plify follow-up descriptions. We denote the contribution of
+a point to the cumulative color as its weight ωi:
+ωi = Ti(σ)(1 − exp(−σiδi)) (3)
+NeRF is optimized by minimizing the photometric loss:
+Lpm = || bC − C||2 (4)
+The depth value t∗ along the ray can be estimated by com-
+puting the expected termination depth [35]:
+t∗(r; σ) =
+X
+k
+ωiti =
+X
+k
+Ti(σ)(1 − exp(−σiδi))ti (5)
+NeRF models view-dependent effects by taking viewing
+direction d as the network input. But as will be demon-
+strated in Tab. 1, the incorporation of d only enables NeRF
+to represent low-frequency view-dependent effects. Di-
+rectly applying NeRF on scenes with severe reflections
+leads to a mixed geometry containing both the transmitted
+part and the reflected part of the scene, where the former
+is modeled as translucent to get correct view reconstruc-
+tions. As illustrated in the first row of Fig. 1, the books in
+the bookcase appear to be “foggy”, and the mirror surface
+is completely transparent.
+The drawbacks are two-folds. First, depth estimation ob-
+tained by Eq. (5) can be highly inaccurate, staying some-
+where between the real depth of the reflective surface and
+the virtual depth of the reflected image due to the existence
+of translucent geometries. In the gray box of Fig. 1(a) we
+visualize the weights of points along the ray correspond-
+ing to the yellow cross. The weight distribution of NeRF
+appears to be bi-modal, with the left peak contributed by
+the real surface points and right peak by the virtual surface
+points. The expected termination depth along this ray is bi-
+ased towards the virtual depth, visualized as a darker color
+in the depth map on the bottom left. Second, it is hard to get
+correct view synthesis results when the multi-view consis-
+tency is violated. We illustrate this in Fig. 1(b), where some
+of the reflected objects can only be seen when front-facing
+the mirror. But as NeRF models the reflected objects as real
+geometries, we can still observe foggy contents seeing from
+the side of the mirror as shown in the magnified area.
+3.2. NeRFReN
+To better deal with scenes containing reflections, we pro-
+pose to decompose a scene into a transmitted NeRF and a
+reflected NeRF. The transmitted field has densityσt and ra-
+diance ct, and the reflected field has densityσf and radiance
+cf . A reflection fraction valueα is learned for each 3D posi-
+tion to measure the reflection property of objects in different
+materials. To render a pixel along ray r, we first render the
+two fields respectively to get bC(r; σt, ct) and bC(r; σr, cr),
+3
+
+===== PDF PAGE 4 =====
+
+(𝜃,𝜑)
+𝜎!,𝛼
+𝒄!
+𝜎",𝒄"
+(𝑥,𝑦,𝑧)
+Figure 2. Network architecture of NeRFReN. The transmitted and
+reflected properties are predicted by separate branches of the net-
+work. Note that the reflection fraction value α is predicted from
+the transmitted branch.
+where bC is defined in Eq. (2). The reflection fraction β cor-
+responding to the pixel is accumulated via volume rendering
+based on the geometry of the transmitted part:
+β(r; σ, α) =
+X
+k
+Ti(σt)(1 − exp(−σt
+i δi))αi (6)
+The reflected color is attenuated by β and composed with
+the transmitted color additively to get the final pixel color:
+bC = bC(r; σt, ct) +β(r; σt, α) bC(r; σr, cr) (7)
+Fig. 2 shows the network architecture of NeRFReN. De-
+tailed network configurations can be found in the supple-
+mentary material. Note that the reflection fraction value α
+is predicted along with transmitted density in the transmit-
+ted branch as it is a property of the reflective surface, uncor-
+related with the reflected component. Also, the transmitted
+color is conditioned on viewing direction in our design, so
+that the low-frequency view-dependent effects (e.g. high-
+lights) are modeled by the transmitted field, and the stable
+virtual image is modeled by the reflected field. The reflected
+color and the reflection fraction value are not conditioned
+on viewing direction. These assumptions approximate most
+scenes reasonably well in our experiments due to their va-
+lidity1 and greatly reduce network complexity, making the
+ill-posed decomposition problem much easier to learn.
+3.3. Geometric Priors
+Decomposing the scene into transmitted and reflected
+components is an under-constrained problem. There are in-
+finite number of solutions and bad local minima that may
+produce visually pleasing rendering results on the training
+images but fail to separate apart the reflected radiance field
+from the transmitted radiance field. Humans identify the re-
+flected virtual image correctly because we are aware of the
+real-world geometry. Inspired by this, we propose to utilize
+two geometric priors, namely a depth smoothness prior and
+a bidirectional depth consistency (BDC) prior, to guide the
+decomposition of the scene.
+1These assumptions may not hold if there exist reflectors in the re-
+flected objects or due to severe Fresnel Effect.
+(a) (b) (c)
+t∗ t∗ t∗ t∗ t∗t∗
+Figure 3. Illustrations for bidirectional depth consistency. Here we
+list three common density distributions (solid blue curve) along a
+ray in a neural radiance field. For each graph, the horizontal axis
+represents point locations along a ray. The dashdot and dotted
+orange curve are point weights (Eqs. (3) and (9)) at each location
+for calculating the forward and backward depth (Eqs. (5) and (9))
+respectively. The computed depth values are marked with solid
+black lines. Only in case (c) we have a low BDC value, which
+corresponds to the expected shell-like geometry.
+Depth smoothness. We exploit a general prior that the
+depth map of the transmitted component should be locally
+smooth. Specifically, we apply the following regularization:
+Ld =
+X
+p
+X
+q∈N (p)
+ω(p, q)||t∗(p) − t∗(q)||1,
+ω(p, q) =exp(−γ||C(p) − C(q)||1)
+(8)
+where t∗(p) is the approximated depth defined in Eq. (5),
+p denotes each pixel in an image, N (p) is the set of its 8-
+connected neighbors, C is the image color and γ is a hyper-
+parameter. ω(p, q) is a decay factor to re-weight (relax) the
+constraint based on the color gradient since depth discon-
+tinuities are often accompanied with abrupt color changes.
+In this way, Ld is edge-preserving and works only on small
+areas, avoiding over-smoothing in most cases.
+This prior is reasonable under our setting since most of
+the reflectors in the real world are planar surfaces, which
+exhibit smooth depth changes in the reflected areas. Local
+depth smoothness priors are widely adopted in traditional
+stereo matching [21,22,33], but rarely explored in the train-
+ing of neural representations. To apply this regularization
+during training, we sample patches instead of pixels.
+Bidirectional depth consistency. The depth smoothness
+prior encourages correct geometry for the transmitted part.
+We now put constraints on the reflected part by assuming
+it has a simple geometry, where each ray only hits a single
+opaque surface. This assumption can help since we can only
+see the reflected objects from limited viewing angles so that
+they are, to some extend, similar to a textured solid shell.
+To describe this kind of simplicity in mathematical form,
+we propose a novel bidirectional depth consistency prior to
+encourage the aforementioned characteristic. We first de-
+fine a new backward depth ← −t ∗ along ray r as the expected
+termination point seeing the volume from the opposite di-
+4
+
+===== PDF PAGE 5 =====
+
+rection of r:
+← −t ∗(r; σ) =
+X
+k
+← −ω iti =
+X
+k
+← −T i(σ)(1 − exp(−σiδi))ti
+(9)
+where ← −T i(σ) = exp(− P
+j>i σjδj). Denote − →t ∗ as previ-
+ous t∗, then our proposed bidirectional depth consistency
+(BDC) is defined as:
+Lbdc =
+X
+r
+||− →t ∗(r; σr) − ← −t ∗(r; σr)||1 (10)
+This regularization poses restriction on the density distribu-
+tion along a ray, forcing it to be uni-modal and have small
+variance. The idea is demonstrated in Fig. 3. Here we con-
+sider three representative types of density distribution along
+the ray in a neural radiance field. If the ray hits multiple sur-
+faces as in (a) or marches in a “foggy” area without a clear
+surface as in (b), the forward and backward depth is not
+consistent as marked in the figure. The two depth values
+become close only if the density distribution is uni-modal
+and has small variance as in (c). Intuitively, this requires the
+reflected component to have a “shell”-like geometry. Note
+that Lbdc = 0 could also correspond to an empty ray. We
+claim that this would not happen because the transmitted
+component alone cannot faithfully reproduce the input im-
+ages due to the existence of the depth smoothness prior.
+Some concurrent works [15, 18] also address the density
+distribution problem and propose regularizations to con-
+centrate the densities at some known depth , while BDC
+achieves this with unknown depth.
+3.4. Warm-up Training
+The overall loss used to optimize NeRFReN is the
+weighted combination of photometric loss and the proposed
+geometric priors:
+L = Lpm + λdLd + λbdcLbdc (11)
+The magnitude of the geometric priors can greatly influence
+the decomposition results, requiring careful tuning of the
+weighting factors which can hardly be shared across scenes.
+It is difficult to get a balance between the photometric loss
+and the geometric constraints especially at the early stage of
+training. If the geometric constraints dominate, the model
+will stuck at a bad local minima by using only one of the
+components to explain the whole scene while leaving the
+other empty. On the other hand, if the photometric loss
+dominates, insufficient geometric regularizations will lead
+to sub-optimal decomposition results.
+Based on the above observations, we propose a univer-
+sal training strategy to avoid the need for tuning hyper-
+parameters for each scene which effectively stabilizes the
+training process. We take inspirations from learning rate
+warm-up and propose to “warm-up” the geometric con-
+straints. λd and λbdc are initialized with small values, and
+are first increased then decreased as the training progresses.
+We also mask out the input viewing direction at early stage
+of training to avoid “leakage” of the reflected component
+into the transmitted one. We refer to the supplementary ma-
+terial for more details.
+3.5. Interactive Setting
+The proposed geometric priors and training strategy
+work well when the transmitted geometry can be correctly
+estimated from the images. However, there exist more chal-
+lenging cases, such as texture-less reflectors like mirrors,
+where the unsupervised decomposition often fails. Thanks
+to the additive formulation in Eqs. (1) and (7), we can uti-
+lize extra information such as manually labeled reflection
+fraction maps.
+We exploit an interactive setting where the user provides
+binary masks of a small number of training images, with 1
+and 0 denoting reflective and non-reflective regions respec-
+tively. L1 loss is used to encourage consistency between the
+predicted reflection fraction map β and the user-provided
+masks:
+Lβ =
+X
+p
+|| bβ(p) − β(p)||1 (12)
+where bβ(p) = β(r(p); σt, α) is the estimation of the re-
+flection fraction value, and β(p) is the value of the user-
+provided binary mask at pixel p. With the help of this
+extra supervision, we are able to successfully isolate the
+reflected component in several challenging scenarios as
+demonstrated in Fig. 4. These scenarios are hard to deal
+with using existing novel view synthesis techniques.
+4. Experiments
+In this section, we first show the scene decomposition
+results in Sec. 4.1. Then, we compare with NeRF [13] and
+its na¨ıve variant to show that NeRFReN achieves compara-
+ble visual quality with significantly better depth estimation
+results in Sec. 4.2. We validate some of our design choices
+in Sec. 4.3, and finally provide applications for reflection
+removal and scene editing in Sec. 4.4.
+Baselines. We compare NeRFReN with NeRF and a
+variant of NeRF which we call NeRF-D. NeRF-D applies
+our proposed depth smoothness constraint on the original
+NeRF, which is expected to model the reflected image solely
+by the surface point itself rather than all the points behind it
+along this viewing direction.
+Datasets. Due to the lack of real world datasets with strong
+reflections for the view synthesis task, we introduce RFFR
+(Real Forward-Facing with Reflections) dataset, containing
+6 captured forward-facing scenes with strong reflection ef-
+fects caused by glass and mirrors. We split the images into
+5
+
+===== PDF PAGE 6 =====
+
+bookcaseart3tvmirror
+ground-truth
+image
+composed
+image
+transmitted
+image
+transmitted
+depth
+reflected
+image
+reflection
+fraction map
+art1art2
+Figure 4. Decomposition results of NeRFReN on RFFR scenes. The decomposed images and depth estimations are highly consistent with
+human perception.
+training and test set, and report the qualitative and quantita-
+tive results on test images.
+4.1. Decomposition
+In Fig. 4 we show how NeRFReN decomposes the scene
+and performs view synthesis on our RFFR scenes. The
+transmitted image, reflected image, and reflection fraction
+map are rendered from the predicted transmitted and re-
+flected neural radiance fields. The composed image is gen-
+erated by combining the transmitted image and the reflected
+image weighted by the reflection fraction map according to
+Eq. (1). The depth values are computed by Eq. (5). For
+tv and mirror, 1 and 4 manually-annotated reflection masks
+are utilized respectively as extra information, as described
+in Sec. 3.5. For rest of the scenes, the decomposition is
+inferred from the training images alone.
+We can see from Fig. 4 that NeRFReN can perform
+transmission-reflection decomposition that is consistent
+with human perception while producing high-quality view
+synthesis results. The learned reflection fraction map
+roughly indicates the surface material, with large values
+(white) for reflectors and small values (black) for non-
+reflectors. Note that we only intend to model the stable
+virtual image by the reflected field, and leave the low-
+frequency highlights to the view-dependency in the trans-
+mitted field. For example, there are highlights on the frames
+of the bookcase, where the reflection fraction is almost zero.
+Accurately estimating the location of transparent sur-
+faces like glass is difficult for lack of traceable image fea-
+tures. In such cases like art2 and art3, NeRFReN treats
+the opaque surface behind as the reflective surface, which is
+not strictly correct but does not affect view synthesis quality
+due to the image-space composition.
+4.2. Comparisons
+We compare NeRFReN with NeRF and NeRF+D on the
+test set of our RFFR dataset under three metrics: PSNR,
+SSIM [28] and LPIPS [34] (see Tab. 1). We also provide
+qualitative comparisons in Fig. 5.
+Quantitatively, NeRFReN significantly outperforms
+NeRF on art1 and mirror in terms of PSNR. While per-
+forming slightly better on rest of the scenes, NeRF produces
+6
+
+===== PDF PAGE 7 =====
+
+NeRFNeRF-DNeRFReNGT
+Figure 5. Visual comparisons between NeRF, NeRF-D and NeR-
+FReN. NeRFReN achieves comparable or better novel view syn-
+thesis quality with physically correct depth estimation. Zoom in
+for more details.
+NeRFReNNerfingMVS
+Figure 6. Qualitative comparisons with NerfingMVS [29] on depth
+estimation. NerfingMVS fails in such scenes with severe reflec-
+tions, behaving similar to NeRF.
+inaccurate depth estimation due to the mixed geometry of
+the transmitted and reflected components as demonstrated
+in Sec. 3.1, which is shown on the bottom left corner of
+the NeRF rendering results in Fig. 5. NeRFReN models
+the scene with separate neural radiance fields, and provides
+physically correct depth map by taking the depth estima-
+tion of the transmitted field. Also, NeRF generates sub-
+optimal renderings when the multi-view consistency is vi-
+olated while NeRFReN does not suffer from such restric-
+tions, as shown in themirror case in Fig. 1(b). NeRF-D pro-
+duces more correct depth estimation than NeRF by adopt-
+ing the depth smoothness regularization, and condition the
+surface color on viewing direction. However, it synthesizes
+blurry results due to the insufficient representation power of
+NeRF’s view-dependency in modeling complex reflections.
+The quantitative results conform with this claim that NeRF-
+D consistently underperforms NeRF and NeRFReN.
+To demonstrate the depth estimation quality of NeR-
+PSNR↑
+Method art1 art2 art3 bookcase tv mirror
+NeRF 36.48 42.63 41.18 29.50 33.47 32.22
+NeRF-D 36.49 41.58 39.80 29.78 33.02 32.33
+NeRFReN 39.49 42.33 41.03 30.18 33.24 33.30
+SSIM↑
+Method art1 art2 art3 bookcase tv mirror
+NeRF 0.975 0.974 0.973 0.883 0.960 0.944
+NeRF-D 0.971 0.968 0.965 0.876 0.954 0.939
+NeRFReN 0.978 0.972 0.970 0.890 0.955 0.947
+LPIPS↓
+Method art1 art2 art3 bookcase tv mirror
+NeRF 0.029 0.059 0.053 0.078 0.054 0.066
+NeRF-D 0.027 0.070 0.117 0.136 0.063 0.072
+NeRFReN 0.029 0.067 0.072 0.100 0.061 0.071
+Table 1. View synthesis results of NeRF, NeRF-D and NeRFReN
+on RFFR scenes in PSNR, SSIM [28] and LPIPS [34]. NeRFReN
+performs comparable with NeRF and better than NeRF-D.
+FReN, we also qualitatively compare with Nerfing-
+MVS [29] on RFFR scenes. Results are shown in Fig. 6.
+NerfingMVS utilizes monocular depth estimation priors
+and post-filtering to achieve promising results on Scan-
+Net scenes, but struggles on scenes with complex reflec-
+tions. This is because NerfingMVS initializes the depth
+maps based on Multi-View-Stereo output, which cannot
+give faithful depth estimations in such cases.
+To conclude, NeRFReN achieves visually pleasing view
+synthesis results and physically correct depth estimation re-
+sults at the same time. The formulation of NeRFReN natu-
+rally relax the multi-view consistency of NeRF by combin-
+ing the transmitted and reflected part in the image domain,
+which greatly facilitate novel view synthesis in challenging
+scenes like those with mirrors.
+4.3. Ablation Studies
+We discuss the necessity of several key design choices,
+and demonstrate their importance to getting faithful decom-
+positions and correct view synthesis results.
+Geometric priors. We train NeRFReN without any ge-
+ometric priors and with only one of the priors, to see the
+impact of these priors on the decomposition quality. The
+results are shown in Fig. 7. Without any priors (row 1), we
+find the optimization process to be highly under-controlled,
+largely depending on the network initialization. In this case,
+the decomposition results are not reasonable since the trans-
+mitted and reflected part are mixed together. Without the
+depth smoothness prior (row 2), there is not enough con-
+straint on the transmitted geometry, letting it contain re-
+flected objects and producing wrong depth. Without the
+bidirectional depth consistency prior (row 3), there will
+be redundant contents left in the reflected component (the
+bookcase frame). The BDC loss encourages uni-modal
+peak distribution for densities along a ray, which effectively
+7
+
+===== PDF PAGE 8 =====
+
+w/o
+priors
+w/o
+ℒ!
+w/o
+ℒ"!#
+transmitted
+image
+transmitted
+depth
+reflected
+image
+w/
+priors
+Figure 7. Effectiveness of the proposed geometric priors. Both
+priors are essential to get physically sound decompositions.
+w/ viewdir
+transmitted
+image
+reflected
+image
+reflection
+fraction map
+w/o viewdir
+transmitted
+depth
+Figure 8. The effectiveness of conditioning transmitted radiance
+on viewing direction. Without this dependency, low-frequency re-
+flections like highlights are modeled with foggy contents in the
+reflected component, leading to inaccurate depth estimation.
+removes occlusions to get a “clean” reflected image. We
+claim that both priors are essential to getting reasonable so-
+lutions for this under-constrained problem (row 4).
+View-dependency. NeRFReN conditions the color of the
+transmitted component on viewing direction to model low-
+frequency view-dependent effects. We remove this depen-
+dency on the bookcase scene and show the results in Fig. 8.
+Without the view-dependency, highlights on the bookcase
+frame are modeled with the combined effect of the reflected
+image and the reflection fraction map. This results in inac-
+curate depth estimation (dark regions on the predicted depth
+map), and redundancies in the reflected component which
+do not belong to the virtual geometry.
+4.4. Applications
+Enabling user editing for neural scene representations
+has been attracting attention in the community [2, 6, 9, 26,
+32, 35]. Existing techniques either achieve material edit-
+ing or relighting by reflectance decomposition [2, 26, 35] or
+Figure 9. Examples of replacing the reflected image (with the
+room scene in [13]). This could be utilized to synthesize self-
+reflections of the user for higher realism.
+model the scene at object level for manipulation [6, 9, 32].
+Benefit from the formulation in Eq. (1), NeRFReN enables
+scene editing in the image domain while maintaining view
+consistency, which is more intuitive and makes it possible
+to work with other scene representations.
+Reflection removal. Our formulation naturally supports
+the application for reflection removal by taking only the
+transmitted image. See column 3 of Fig. 4.
+Reflection substitution. We achieve reflection substitu-
+tion by replacing the reflection image Ir by images coming
+from other neural radiance fields, or even from other scene
+representations like mesh. Fig. 9 shows two examples of
+replacing the reflections with images rendered from another
+NeRF model trained on the room scene [13]. This could be
+further promoted to synthesize self-reflections of the user
+to provide even more immersive experiences. We hope the
+image-based formulation of NeRFReN can inspire future
+research about combining multiple scene representations.
+5. Limitations and Conclusion
+Some major limitations of our method include modeling
+curved reflective surfaces and multiple non-coplanar reflec-
+tive surfaces. Also, we do not consider the view-dependent
+effects of reflected objects, and ignore the view-dependency
+of reflection fraction values caused by Fresnel effect.
+To conclude, we propose NeRFReN to enhance NeRF in
+scenes with reflections. We decompose the scene into trans-
+mitted and reflected components, model them with sepa-
+rate neural radiance fields, and synthesize novel views by
+weighted combination. We exploit geometric priors and
+special training strategies to encourage proper decomposi-
+tion, where user-provided reflection masks can be utilized
+in challenging cases like mirrors. Our method enables high-
+quality view synthesis along with physically sound decom-
+position results. Finally, potential applications including
+depth estimation, reflection removal and reflection substi-
+tution are investigated to encourage further research about
+scene understanding and neural editing.
+8
+
+===== PDF PAGE 9 =====
+
+Acknowledgements. This work was supported by the Na-
+tional Natural Science Foundation of China (Project Num-
+ber 62132012), Research Grant of Beijing Higher Institu-
+tion Engineering Research Center, and Tsinghua–Tencent
+Joint Laboratory for Internet Innovation Technology.
+References
+[1] Kara-Ali Aliev, Artem Sevastopolsky, Maria Kolos, Dmitry
+Ulyanov, and Victor Lempitsky. Neural point-based graph-
+ics. In Computer Vision–ECCV 2020: 16th European Con-
+ference, Glasgow, UK, August 23–28, 2020, Proceedings,
+Part XXII 16, pages 696–712. Springer, 2020. 2
+[2] Mark Boss, Raphael Braun, Varun Jampani, Jonathan T Bar-
+ron, Ce Liu, and Hendrik Lensch. Nerd: Neural reflectance
+decomposition from image collections. In Proceedings of
+the IEEE/CVF International Conference on Computer Vi-
+sion, pages 12684–12694, 2021. 3, 8
+[3] Chris Buehler, Michael Bosse, Leonard McMillan, Steven
+Gortler, and Michael Cohen. Unstructured lumigraph ren-
+dering. In Proceedings of the 28th annual conference on
+Computer graphics and interactive techniques , pages 425–
+432, 2001. 2
+[4] Zhiqin Chen and Hao Zhang. Learning implicit fields for
+generative shape modeling. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition ,
+pages 5939–5948, 2019. 2
+[5] John Flynn, Michael Broxton, Paul Debevec, Matthew Du-
+Vall, Graham Fyffe, Ryan Overbeck, Noah Snavely, and
+Richard Tucker. Deepview: View synthesis with learned gra-
+dient descent. In Proceedings of the IEEE/CVF Conference
+on Computer Vision and Pattern Recognition , pages 2367–
+2376, 2019. 2
+[6] Michelle Guo, Alireza Fathi, Jiajun Wu, and Thomas
+Funkhouser. Object-centric neural scene rendering. arXiv
+preprint arXiv:2012.08503, 2020. 8
+[7] Peter Hedman, Tobias Ritschel, George Drettakis, and
+Gabriel Brostow. Scalable inside-out image-based rendering.
+ACM Transactions on Graphics (TOG), 35(6):1–11, 2016. 2
+[8] Diederik P Kingma and Jimmy Ba. Adam: A method for
+stochastic optimization. arXiv preprint arXiv:1412.6980 ,
+2014. 11
+[9] Steven Liu, Xiuming Zhang, Zhoutong Zhang, Richard
+Zhang, Jun-Yan Zhu, and Bryan Russell. Editing conditional
+radiance fields. arXiv preprint arXiv:2105.06466, 2021. 8
+[10] Stephen Lombardi, Tomas Simon, Jason Saragih, Gabriel
+Schwartz, Andreas Lehrmann, and Yaser Sheikh. Neural vol-
+umes: Learning dynamic renderable volumes from images.
+arXiv preprint arXiv:1906.07751, 2019. 2
+[11] Nelson Max. Optical models for direct volume rendering.
+IEEE Transactions on Visualization and Computer Graphics,
+1(2):99–108, 1995. 3
+[12] Lars Mescheder, Michael Oechsle, Michael Niemeyer, Se-
+bastian Nowozin, and Andreas Geiger. Occupancy networks:
+Learning 3d reconstruction in function space. InProceedings
+of the IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition, pages 4460–4470, 2019. 2
+[13] Ben Mildenhall, Pratul P Srinivasan, Matthew Tancik,
+Jonathan T Barron, Ravi Ramamoorthi, and Ren Ng. Nerf:
+Representing scenes as neural radiance fields for view syn-
+thesis. In European conference on computer vision , pages
+405–421. Springer, 2020. 1, 2, 3, 5, 8, 11
+[14] Jeong Joon Park, Peter Florence, Julian Straub, Richard
+Newcombe, and Steven Lovegrove. Deepsdf: Learning con-
+tinuous signed distance functions for shape representation.
+In Proceedings of the IEEE/CVF Conference on Computer
+Vision and Pattern Recognition, pages 165–174, 2019. 2
+[15] Konstantinos Rematas, Andrew Liu, Pratul P Srini-
+vasan, Jonathan T Barron, Andrea Tagliasacchi, Thomas
+Funkhouser, and Vittorio Ferrari. Urban radiance fields.
+arXiv preprint arXiv:2111.14643, 2021. 5
+[16] Gernot Riegler and Vladlen Koltun. Free view synthesis. In
+European Conference on Computer Vision, pages 623–640.
+Springer, 2020. 2
+[17] Gernot Riegler and Vladlen Koltun. Stable view synthesis.
+In Proceedings of the IEEE/CVF Conference on Computer
+Vision and Pattern Recognition, pages 12216–12225, 2021.
+2
+[18] Barbara Roessle, Jonathan T Barron, Ben Mildenhall,
+Pratul P Srinivasan, and Matthias Nießner. Dense depth pri-
+ors for neural radiance fields from sparse input views. arXiv
+preprint arXiv:2112.03288, 2021. 5
+[19] Johannes Lutz Sch ¨onberger and Jan-Michael Frahm.
+Structure-from-motion revisited. In Conference on Com-
+puter Vision and Pattern Recognition (CVPR), 2016. 2
+[20] Johannes Lutz Sch ¨onberger, Enliang Zheng, Marc Pollefeys,
+and Jan-Michael Frahm. Pixelwise view selection for un-
+structured multi-view stereo. In European Conference on
+Computer Vision (ECCV), 2016. 2
+[21] Sudipta N Sinha, Johannes Kopf, Michael Goesele, Daniel
+Scharstein, and Richard Szeliski. Image-based rendering
+for scenes with reflections. ACM Transactions on Graphics
+(TOG), 31(4):1–10, 2012. 3, 4
+[22] Sudipta N Sinha, Drew Steedly, and Richard Szeliski. Piece-
+wise planar stereo for image-based rendering. In 2009 IEEE
+12th International Conference on Computer Vision , pages
+1881–1888. IEEE, 2009. 4
+[23] Vincent Sitzmann, Justus Thies, Felix Heide, Matthias
+Nießner, Gordon Wetzstein, and Michael Zollhofer. Deep-
+voxels: Learning persistent 3d feature embeddings. In Pro-
+ceedings of the IEEE/CVF Conference on Computer Vision
+and Pattern Recognition, pages 2437–2446, 2019. 2
+[24] Vincent Sitzmann, Michael Zollh ¨ofer, and Gordon Wet-
+zstein. Scene representation networks: Continuous 3d-
+structure-aware neural scene representations. arXiv preprint
+arXiv:1906.01618, 2019. 2
+[25] Noah Snavely, Steven M Seitz, and Richard Szeliski. Photo
+tourism: exploring photo collections in 3d. In ACM siggraph
+2006 papers, pages 835–846. 2006. 2
+[26] Pratul P Srinivasan, Boyang Deng, Xiuming Zhang,
+Matthew Tancik, Ben Mildenhall, and Jonathan T Barron.
+Nerv: Neural reflectance and visibility fields for relighting
+and view synthesis. In Proceedings of the IEEE/CVF Con-
+ference on Computer Vision and Pattern Recognition, pages
+7495–7504, 2021. 8
+9
+
+===== PDF PAGE 10 =====
+
+[27] Justus Thies, Michael Zollh ¨ofer, and Matthias Nießner. De-
+ferred neural rendering: Image synthesis using neural tex-
+tures. ACM Transactions on Graphics (TOG) , 38(4):1–12,
+2019. 2
+[28] Zhou Wang, Eero P Simoncelli, and Alan C Bovik. Multi-
+scale structural similarity for image quality assessment. In
+The Thrity-Seventh Asilomar Conference on Signals, Sys-
+tems & Computers, 2003, volume 2, pages 1398–1402. Ieee,
+2003. 6, 7
+[29] Yi Wei, Shaohui Liu, Yongming Rao, Wang Zhao, Jiwen Lu,
+and Jie Zhou. Nerfingmvs: Guided optimization of neural
+radiance fields for indoor multi-view stereo. In Proceedings
+of the IEEE/CVF International Conference on Computer Vi-
+sion, pages 5610–5619, 2021. 7
+[30] Suttisak Wizadwongsa, Pakkapon Phongthawee, Jiraphon
+Yenphraphai, and Supasorn Suwajanakorn. Nex: Real-time
+view synthesis with neural basis expansion. In Proceedings
+of the IEEE/CVF Conference on Computer Vision and Pat-
+tern Recognition, pages 8534–8543, 2021. 2
+[31] Jiamin Xu, Xiuchao Wu, Zihan Zhu, Qixing Huang, Yin
+Yang, Hujun Bao, and Weiwei Xu. Scalable image-based
+indoor scene rendering with reflections. ACM Transactions
+on Graphics (TOG), 40(4):1–14, 2021. 3
+[32] Bangbang Yang, Yinda Zhang, Yinghao Xu, Yijin Li, Han
+Zhou, Hujun Bao, Guofeng Zhang, and Zhaopeng Cui.
+Learning object-compositional neural radiance field for ed-
+itable scene rendering. In Proceedings of the IEEE/CVF In-
+ternational Conference on Computer Vision , pages 13779–
+13788, 2021. 8
+[33] Chi Zhang, Zhiwei Li, Rui Cai, Hongyang Chao, and Yong
+Rui. As-rigid-as-possible stereo under second order smooth-
+ness priors. In European Conference on Computer Vision ,
+pages 112–126. Springer, 2014. 4
+[34] Richard Zhang, Phillip Isola, Alexei A Efros, Eli Shecht-
+man, and Oliver Wang. The unreasonable effectiveness of
+deep features as a perceptual metric. In Proceedings of the
+IEEE conference on computer vision and pattern recogni-
+tion, pages 586–595, 2018. 6, 7
+[35] Xiuming Zhang, Pratul P Srinivasan, Boyang Deng, Paul De-
+bevec, William T Freeman, and Jonathan T Barron. Ner-
+factor: Neural factorization of shape and reflectance under
+an unknown illumination. arXiv preprint arXiv:2106.01970,
+2021. 3, 8
+10
+
+===== PDF PAGE 11 =====
+
+Supplementary Material
+In this supplementary material, we provide additional
+details for the network and training procedure (Sec. A.1),
+further discussions on limitations along with an example of
+failure case (Sec. A.2), results and comparisons on LLFF
+Dataset [13] (Sec. A.3), and more ablation studies with
+qualitative demonstrations (Sec. A.4). We also provide
+video results on the project webpage.
+A.1. Network and Training
+A.1.1. Network Configurations
+256
+256
+256
+256
+256γ(x) 𝜎!,𝛼
+256256
+256256
+128128
+γ(d)
+𝒄!
+𝒄"
+𝜎!
+Figure A1. Detailed network architecture of NeRFReN.
+The detailed network architecture of NeRFReN is shown
+in Fig. A1. Orange blocks are fully-connected layers. Each
+layer is followed by ReLU activation except for the output
+layers. γ(x) and γ(d) are positional encodings of the input
+coordinate x and viewing direction d. The network is de-
+signed to have approximately same amount of parameters
+with the original NeRF [13] network.
+A.1.2. Warm-Up Training
+An illustration of howλd and λbdc change with the train-
+ing process is shown in Fig. A2. Note that we first increase
+λd to ensure correct geometry for the transmitted compo-
+nent and then increase λbdc to remove redundancies in the
+reflected component. We find this stabilize training com-
+pared to optimizing both at the same time. Then we grad-
+ually decrease the weights to concern more on photometric
+loss to get more accurate renderings. Effects of warm-up
+training are demonstrated in Sec. A.4.1.
+A.1.3. Training Details
+We sample 4 × 4 patches instead of individual pixels to
+compute the depth smoothness constraint, which requires
+depth value of pixels in a local area. λd and λbdc are set to
+0.01 and 1e-4 at the beginning of training. λd is increased
+to 0.1 at iteration 1k, and decreased to 0.01 at iteration 5k.
+training progress
+𝜆!
+𝜆"!#
+Figure A2. Illustration for the proposed warm-up training.
+Weightings for geometric priors are first increased then decreased.
+λbdc is increased to 0.05 at epoch 20, decreased to 1e-4 at
+epoch 12 and further decreased to 0 at epoch 15. We mask
+out the input viewing direction before epoch 10. All models
+are trained for 40 epochs using Adam [8] optimizer with an
+initial learning rate of 5e-4. The learning rate is exponen-
+tially decayed to 5e-6 in the last 20 epochs.
+To further stabilize training, we force the transmitted im-
+age to be close to the input image for the first 1k iterations:
+Linit = || bC(r; σt, ct) − bC||2 (A.1)
+We also apply a smoothness constraint on the reflection
+fraction map:
+Lβ =
+X
+p
+X
+q∈N (p)
+||β(p) − β(q)||1, (A.2)
+λinit and λβ are set to 0.01 and 1e-4 respectively.
+Same as the original NeRF, we simultaneously optimize
+a coarse and a fine network. When training the coarse net-
+work, the transmitted and reflected field share the same set
+of samples. For the fine network, we get two different sets
+of fine samples respectively for the transmitted and reflected
+field based on the weights of their coarse samples, since the
+transmitted and reflected component have independent ge-
+ometries. A side-effect would be that we have to evaluate
+the fine network twice for a query point. This computation
+overhead is carefully taken care of in the comparisons with
+the original NeRF: 64 fine samples are evaluated for NeR-
+FReN and 128 fine samples for NeRF.
+A.2. Limitations and Failure Case
+ground-truth
+image
+composed
+image
+transmitted
+image
+Figure A3. Illustration for a failure case where the virtual image is
+not stable due to the curved reflective surface. Zoom in for more
+details.
+Curved reflective surfaces that do not produce stable vir-
+tual images cannot be modeled by our image-based formu-
+11
+
+===== PDF PAGE 12 =====
+
+PSNR↑
+Method fern flower fortress horns leaves orchids room trex average
+NeRF 26.01 31.70 33.23 32.92 22.98 21.38 37.04 32.03 29.66
+NeRFReN 25.36 29.95 33.60 31.59 22.75 21.89 37.52 30.64 29.16
+Table A1. View synthesis results of NeRF and NeRFReN on LLFF dataset.
+lation. An example can be seen in Fig. A3. Note the dis-
+torted light and curtain in the reflections of the ground-truth
+image. In this case, the reflected component does not have
+a consistent geometry, leading to inaccurate decomposition
+and rendering results.
+Another limitation lies in the modeling of multiple non-
+coplanar surfaces. However, we find that in real life, re-
+flection images from different non-coplanar surfaces rarely
+coincide because they are often far away from each other or
+only observed from limited angles. This makes it possible
+to model them by a single reflected field as we do in the pa-
+per. Potential failure cases could be alleviated by utilizing
+multiple reflected MLPs. An interesting direction for ad-
+dressing the above limitations would be to model reflected
+rays as in ray tracing, which we regard as a future work.
+A.3. Results on LLFF Dataset
+We experiment on LLFF dataset, where most of the
+scenes do not exhibit strong reflections. As is shown in
+Tab. A1, NeRFReN achieves a competitive average PSNR
+(29.16) compared to NeRF (29.66). This demonstrates that
+our method maintains high representational ability despite
+of all the specifically-designed priors in training. Some
+qualitative results are provided in Fig. A4. In Fig. A5 we
+show the decomposition results and improved depth predic-
+tion on the room scene, where we make use of manually-
+annotated masks on the TV screen for 2 of the training im-
+ages. No meaningful decomposition is achieved in other
+LLFF scenes.
+A.4. Ablation Studies
+A.4.1. Warm-up Training
+We exploit two alternative training strategies to demon-
+strate the effectiveness of warm-up training: (1) training
+with strong geometric constraints (Ld = 0.1, Lbdc = 0.05)
+directly without warm-up; (2) training with viewing direc-
+tions directly from the very beginning without masking.
+The qualitative results are shown in Fig. A6. For the first
+setting, the transmitted depth can be overly smoothed, and
+the reflected component quickly converges to empty due to
+the strong constraints without proper initialization. For the
+second setting, the reflected image is explained by view-
+dependency, leading to blurry reflections lacking fine de-
+tails. Training with the warm-up strategy does not exhibit
+Figure A4. Novel view synthesis and depth estimation results of
+NeRFReN on some of the LLFF scenes.
+such problems, as shown in the first row.
+A.4.2. Interactive Setting
+We use user-provided reflection masks to guide the de-
+composition for the mirror and tv scene. Fig. A7 shows the
+effects of different numbers of masks to the decomposition
+results. Without masks, the network finds it hard to distin-
+guish between the transmitted and reflected geometry. For
+the mirror scene, fair decomposition results can be achieved
+by utilizing 4 masks. And only 1 mask is needed for the tv
+scene. This demonstrates that our method can deal with
+hard cases with only minimum user inputs.
+12
+
+===== PDF PAGE 13 =====
+
+composed
+image
+transmitted
+image
+transmitted
+depth NeRFdepthreflection
+fraction map
+Figure A5. Decomposition results of NeRFReN on the room scene with 2 manually annotated reflection masks on the screen. NeRFReN
+provides reasonable decomposition along with high-quality depth estimation results.
+ground-truth
+image
+composed
+image
+transmitted
+image
+transmitted
+depth
+reflected
+image
+reflection
+fraction map
+w/warm-upcase (1)case (2)
+Figure A6. The effects of the proposed warm-up training strategy. The decomposition is likely to fail if strong geometric constraints (row
+2) or view-dependency (row 3) are introduced from the beginning of training. We manage to get faithful decomposition by warming-up the
+weighting factors of the geometric constraints and masking out the viewing direction in early training stage (row 1).
+13
+
+===== PDF PAGE 14 =====
+
+ground-truth
+image
+composed
+image
+transmitted
+image
+transmitted
+depth
+reflected
+image
+reflection
+fraction map
+0mask1mask2 masks4masks0mask1mask
+Figure A7. The effects of the user-provided reflection masks on challenging scenes. Without any masks, NeRFReN fails to distinguish
+between the transmitted and reflected geometry. We utilize 4 masks for the mirror scene and only 1 mask for the tv scene to get faithful
+decompositions.
+14

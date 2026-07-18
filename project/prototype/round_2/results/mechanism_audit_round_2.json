@@ -1,0 +1,166 @@
+{
+  "detector_metrics": {
+    "accepted_correct_gt_coverage": 1.0,
+    "calibrator_family": "logistic_2_parameter",
+    "calibrator_freeze_id": "before_g0b",
+    "calibrator_training_split": "synthetic_train_v1",
+    "precision": 1.0,
+    "proposal_acceptance_rate": 1.0,
+    "reject_all_gt_coverage": 0.0
+  },
+  "evidence_boundary": {
+    "established": "formula_unit_and_minimal_integration_sanity",
+    "not_established": [
+      "real_image_reflection_identity",
+      "gaussian_object_reconstruction",
+      "official_2dgs_or_pgsr_cuda_backward",
+      "pbr_or_asset_quality",
+      "gpu_scalability",
+      "external_baseline_advantage"
+    ],
+    "status": "candidate_interface_only_not_ready"
+  },
+  "g0b": {
+    "cycle_count": 3,
+    "group_count": 3,
+    "joint_jacobian_shape": [18, 6],
+    "joint_three_identity": {
+      "absolute_pass": true,
+      "gate_pass": true,
+      "minimum_absolute_information": 0.0030817490774158445,
+      "noise_scale_source": "fixed_angular_covariance",
+      "numerical_rank": 6,
+      "parameter_scale_source": "fixed_prior_standard_deviation",
+      "reason": "pass",
+      "structural_condition": 4166.282069065616,
+      "structural_pass": true,
+      "theoretical_rank_cap": 6,
+      "threshold_source": "G0b_preregistered_mechanism_v1"
+    },
+    "ownership_mode": "detached_precomputed_patch_id",
+    "per_identity_projector_ranks": [4, 4, 4],
+    "single_triplet": {
+      "absolute_pass": false,
+      "gate_pass": false,
+      "minimum_absolute_information": 0.0,
+      "noise_scale_source": "fixed_angular_covariance",
+      "numerical_rank": 4,
+      "parameter_scale_source": "fixed_prior_standard_deviation",
+      "reason": "insufficient_residual_subspace",
+      "structural_condition": 234.2818649603802,
+      "structural_pass": false,
+      "theoretical_rank_cap": 4,
+      "threshold_source": "G0b_preregistered_mechanism_v1"
+    }
+  },
+  "graph_performance": {
+    "cycle_count": 32,
+    "edge_distribution": {"v0->v1": 32, "v1->v2": 32, "v2->v0": 32},
+    "group_count": 4,
+    "group_size_distribution": [8, 8, 8, 8],
+    "join_strategy": "adjacency_cycle_join",
+    "maximum_similarity_block_elements": 256,
+    "overhead_kill_threshold": 0.1,
+    "overhead_pass": true,
+    "peak_memory_bytes": 232523,
+    "point_distribution": {"v0": 32, "v1": 32, "v2": 32},
+    "reference_training_step_mean_ms": 11.143279960379004,
+    "refresh_period_steps": 100,
+    "refresh_to_training_window_ratio": 0.002130171751066647,
+    "refresh_wall_clock_mean_ms": 2.373710018582642,
+    "timing_scope": "bundled_numpy_cpu_smoke_not_gpu_training"
+  },
+  "information_gate": {
+    "absolute_information_threshold": 0.1,
+    "fixed_parameter_std": [0.01, 0.1, 0.1, 0.5, 0.5, 0.5],
+    "higher_noise": {
+      "absolute_pass": false,
+      "gate_pass": false,
+      "minimum_absolute_information": 0.020000000000000004,
+      "noise_scale_source": "fixed_angular_covariance",
+      "numerical_rank": 6,
+      "parameter_scale_source": "fixed_prior_standard_deviation",
+      "reason": "below_absolute_information",
+      "structural_condition": 49.99999999999999,
+      "structural_pass": true,
+      "theoretical_rank_cap": 6,
+      "threshold_source": "G0a_preregistered_absolute_information_v1"
+    },
+    "parameter_units": ["m", "1", "1", "m^-1", "m^-1", "m^-1"],
+    "strong": {
+      "absolute_pass": true,
+      "gate_pass": true,
+      "minimum_absolute_information": 2.0,
+      "noise_scale_source": "fixed_angular_covariance",
+      "numerical_rank": 6,
+      "parameter_scale_source": "fixed_prior_standard_deviation",
+      "reason": "pass",
+      "structural_condition": 50.0,
+      "structural_pass": true,
+      "theoretical_rank_cap": 6,
+      "threshold_source": "G0a_preregistered_absolute_information_v1"
+    },
+    "weak_1e_minus_3": {
+      "absolute_pass": false,
+      "gate_pass": false,
+      "minimum_absolute_information": 2e-06,
+      "noise_scale_source": "fixed_angular_covariance",
+      "numerical_rank": 6,
+      "parameter_scale_source": "fixed_prior_standard_deviation",
+      "reason": "below_absolute_information",
+      "structural_condition": 50.0,
+      "structural_pass": true,
+      "theoretical_rank_cap": 6,
+      "threshold_source": "G0a_preregistered_absolute_information_v1"
+    }
+  },
+  "renderer_seam": {
+    "full_photo_material_gradient_norm": 0.201034833295413,
+    "low_photo_geometry_block_norms": {
+      "log_scale": 0.008996126204664322,
+      "opacity": 0.06040224918823111,
+      "position": 0.07054835436983217,
+      "rotation": 0.00584187948079231,
+      "surface": 0.01625824639588336
+    },
+    "max_full_photo_geometry_gradient": 0.0,
+    "minimum_low_photo_geometry_block_norm": 0.00584187948079231,
+    "renderer_scope": "numpy_dual_surface_gaussian_smoke_not_official_2dgs_cuda",
+    "rtc_position_gradient_norm": 2.132000234521563,
+    "rtc_surface_gradient_norm": 0.7687036164868747,
+    "sort_order": [0, 1]
+  },
+  "round": 2,
+  "runtime": {
+    "numpy": "2.3.5",
+    "platform": "Windows-11-10.0.26100-SP0",
+    "python": "3.12.13"
+  },
+  "scientific_fingerprint": {
+    "detector_counts": [
+      {"v0": 3, "v1": 3, "v2": 3},
+      {"v0->v1": 3, "v1->v2": 3, "v2->v0": 3},
+      3
+    ],
+    "exact_error": 3.33288951992472e-13,
+    "g0b_caps": [4, 6],
+    "g0b_ranks": [4, 6],
+    "information_decisions": [true, false, false],
+    "performance_distribution": {
+      "cycles": 32,
+      "edges": {"v0->v1": 32, "v1->v2": 32, "v2->v0": 32},
+      "groups": [8, 8, 8, 8],
+      "points": {"v0": 32, "v1": 32, "v2": 32}
+    },
+    "renderer_full_geometry_max": 0.0,
+    "shift_loss_difference": 0.0
+  },
+  "stable_rtc": {
+    "common_shift_jacobian_max_difference": 4.440892098500626e-16,
+    "common_shift_loss_difference": 0.0,
+    "common_shift_weight_max_difference": 1.1102230246251565e-16,
+    "exact_max_three_route_error": 3.33288951992472e-13,
+    "residual_definition": "centered_sphere_log_blocks",
+    "small_angle_implementation": "analytic_asin_s_over_s_series_without_epsilon_mask"
+  }
+}
